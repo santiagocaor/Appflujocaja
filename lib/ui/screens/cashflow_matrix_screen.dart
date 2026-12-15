@@ -312,7 +312,7 @@ class _LegendFooter extends StatelessWidget {
             ],
           ),
           Text(
-            'Inicio: ${WeekCalculator.formatShortDate(startDate)} (Lunes)',
+            'Inicio: ${WeekCalculator.formatShortDate(startDate)}',
             style: theme.textTheme.labelSmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),

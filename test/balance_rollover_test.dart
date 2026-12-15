@@ -41,7 +41,7 @@ void main() {
       final throughDate = DateTime(2027, 1, 10); // Domingo (primera semana completa de Ene)
 
       final transactions = <TransactionModel>[
-        // Semana 30 Nov - 06 Dic 2026: +500k - 200k => neto +300k => cierre 1.100k
+        // Semana 01-06 Dic 2026: +500k - 200k => neto +300k => cierre 1.100k
         TransactionModel(
           id: 't1',
           type: TransactionType.income,
@@ -62,7 +62,7 @@ void main() {
           accountId: 'card',
           conceptId: 'sub_exp',
         ),
-        // Semana 28 Dic 2026 - 03 Ene 2027 (cruce de año): -1.300k => cierre -200k
+        // Semana 01-03 Ene 2027 (ya pertenece a enero, NO a diciembre): -1.300k => cierre -200k
         TransactionModel(
           id: 't3',
           type: TransactionType.expense,
@@ -73,7 +73,7 @@ void main() {
           accountId: 'bank',
           conceptId: 'sub_exp',
         ),
-        // Semana 04 Ene - 10 Ene 2027: +600k => cierre +400k
+        // Semana 04-10 Ene 2027: +600k => cierre +400k
         TransactionModel(
           id: 't4',
           type: TransactionType.income,
@@ -94,23 +94,36 @@ void main() {
       );
 
       final wNov30 = weekly['2026-11-30']!;
+      final wDec01 = weekly['2026-12-01']!;
       final wDec07 = weekly['2026-12-07']!;
       final wDec28 = weekly['2026-12-28']!;
+      final wJan01 = weekly['2027-01-01']!;
       final wJan04 = weekly['2027-01-04']!;
 
+      // 30 Nov queda sin movimientos -> cierra en 800k
       expect(wNov30.openingBalanceCents, Money.fromPesos(800000));
-      expect(wNov30.closingBalanceCents, Money.fromPesos(1100000));
+      expect(wNov30.closingBalanceCents, Money.fromPesos(800000));
 
-      // Arrastre intacto a la primera semana de diciembre
-      expect(wDec07.openingBalanceCents, wNov30.closingBalanceCents);
+      // 01-06 Dic recibe +500k - 200k -> cierra en 1.100k
+      expect(wDec01.openingBalanceCents, wNov30.closingBalanceCents);
+      expect(wDec01.closingBalanceCents, Money.fromPesos(1100000));
+
+      // Arrastre intacto dentro de diciembre
+      expect(wDec07.openingBalanceCents, wDec01.closingBalanceCents);
       expect(wDec07.closingBalanceCents, Money.fromPesos(1100000));
 
-      // Semana que cruza de 2026 a 2027 queda en negativo
+      // 28-31 Dic corta el 31 Dic -> NO incluye el alquiler del 2 de enero
       expect(wDec28.openingBalanceCents, Money.fromPesos(1100000));
-      expect(wDec28.closingBalanceCents, Money.fromPesos(-200000));
+      expect(wDec28.totalExpenseCents, 0);
+      expect(wDec28.closingBalanceCents, Money.fromPesos(1100000));
 
-      // Arrastre intacto hacia 2027
-      expect(wJan04.openingBalanceCents, wDec28.closingBalanceCents);
+      // 01-03 Ene recibe el alquiler del 2 de enero y hereda el cierre del 31 Dic
+      expect(wJan01.openingBalanceCents, wDec28.closingBalanceCents);
+      expect(wJan01.totalExpenseCents, Money.fromPesos(1300000));
+      expect(wJan01.closingBalanceCents, Money.fromPesos(-200000));
+
+      // Arrastre intacto hacia 04-10 Ene
+      expect(wJan04.openingBalanceCents, wJan01.closingBalanceCents);
       expect(wJan04.closingBalanceCents, Money.fromPesos(400000));
     });
 

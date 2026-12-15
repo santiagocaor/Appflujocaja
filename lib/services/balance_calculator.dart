@@ -74,8 +74,8 @@ class BalanceCalculator {
     required DateTime throughDate,
     required List<TransactionModel> transactions,
   }) {
-    final normalizedStart = WeekCalculator.startOfWeek(startDate);
-    final normalizedEnd = WeekCalculator.startOfWeek(throughDate);
+    final normalizedStart = WeekCalculator.startOfMonthBoundedWeek(startDate);
+    final normalizedEnd = WeekCalculator.startOfMonthBoundedWeek(throughDate);
 
     if (WeekCalculator.compareDates(normalizedEnd, normalizedStart) < 0) {
       return const <String, WeeklyBalanceSummary>{};
@@ -83,7 +83,7 @@ class BalanceCalculator {
 
     final weeks = WeekCalculator.weeksBetween(normalizedStart, normalizedEnd);
 
-    // Agrupa totales por clave de lunes de semana.
+    // Agrupa totales por clave de inicio de tramo semanal acotado al mes.
     final incomeByWeek = <String, int>{};
     final expenseByWeek = <String, int>{};
     final transferByWeek = <String, int>{};
@@ -92,11 +92,11 @@ class BalanceCalculator {
       if (WeekCalculator.compareDates(tx.date, normalizedStart) < 0) {
         continue;
       }
-      final txMonday = WeekCalculator.startOfWeek(tx.date);
-      if (WeekCalculator.compareDates(txMonday, normalizedEnd) > 0) {
+      final txPeriodStart = WeekCalculator.startOfMonthBoundedWeek(tx.date);
+      if (WeekCalculator.compareDates(txPeriodStart, normalizedEnd) > 0) {
         continue;
       }
-      final weekKey = WeekCalculator.toIsoDate(txMonday);
+      final weekKey = WeekCalculator.toIsoDate(txPeriodStart);
       switch (tx.type) {
         case TransactionType.income:
           incomeByWeek[weekKey] = (incomeByWeek[weekKey] ?? 0) + tx.amountCents;
@@ -141,7 +141,7 @@ class BalanceCalculator {
     required List<TransactionModel> transactions,
     required DateTime asOfDate,
   }) {
-    final normalizedStart = WeekCalculator.startOfWeek(startDate);
+    final normalizedStart = WeekCalculator.startOfMonthBoundedWeek(startDate);
     final limit = WeekCalculator.dateOnly(asOfDate);
     var balance = globalInitialBalance(accounts);
 
@@ -168,7 +168,7 @@ class BalanceCalculator {
     required List<TransactionModel> transactions,
     required DateTime asOfDate,
   }) {
-    final normalizedStart = WeekCalculator.startOfWeek(startDate);
+    final normalizedStart = WeekCalculator.startOfMonthBoundedWeek(startDate);
     final limit = WeekCalculator.dateOnly(asOfDate);
     var balance = globalInitialBalance(accounts);
 
@@ -199,7 +199,7 @@ class BalanceCalculator {
     required DateTime asOfDate,
     bool onlyActual = true,
   }) {
-    final normalizedStart = WeekCalculator.startOfWeek(startDate);
+    final normalizedStart = WeekCalculator.startOfMonthBoundedWeek(startDate);
     final limit = WeekCalculator.dateOnly(asOfDate);
     final balances = <String, int>{
       for (final account in accounts) account.id: account.initialBalanceCents,

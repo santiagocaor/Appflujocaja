@@ -72,7 +72,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
     _accountDrafts.clear();
 
-    _selectedStartDate = WeekCalculator.startOfWeek(snapshot.settings.startDate);
+    _selectedStartDate = WeekCalculator.startOfMonthBoundedWeek(
+      snapshot.settings.startDate,
+    );
     _normalizedFromDate = null;
     _thresholdController.text = Money.formatForInput(
       snapshot.settings.lowBalanceThresholdCents,
@@ -108,9 +110,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _pickStartDate() async {
-    final currentStart = _selectedStartDate ?? WeekCalculator.startOfWeek(
-      ref.read(todayProvider),
-    );
+    final currentStart =
+        _selectedStartDate ??
+        WeekCalculator.startOfMonthBoundedWeek(ref.read(todayProvider));
     final picked = await showDatePicker(
       context: context,
       initialDate: currentStart,
@@ -121,7 +123,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
     if (picked == null) return;
 
-    final normalized = WeekCalculator.startOfWeek(picked);
+    final normalized = WeekCalculator.startOfMonthBoundedWeek(picked);
     setState(() {
       _selectedStartDate = normalized;
       _normalizedFromDate = WeekCalculator.isSameDay(picked, normalized)
@@ -423,7 +425,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     required DateTime startDate,
     required int excludedManualCount,
   }) {
-    final weekEnd = WeekCalculator.endOfWeek(startDate);
+    final weekEnd = WeekCalculator.endOfMonthBoundedWeek(startDate);
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(
@@ -468,7 +470,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               borderRadius: BorderRadius.circular(10),
               child: InputDecorator(
                 decoration: const InputDecoration(
-                  labelText: 'Lunes de inicio',
+                  labelText: 'Inicio de semana',
                   border: OutlineInputBorder(),
                   suffixIcon: Icon(Icons.edit_calendar_outlined),
                 ),
@@ -476,7 +478,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(
-                      'Lunes ${WeekCalculator.formatShortDate(startDate)}',
+                      WeekCalculator.formatShortDate(startDate),
                       style: theme.textTheme.bodyLarge?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
@@ -516,7 +518,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     Expanded(
                       child: Text(
                         'Elegiste ${WeekCalculator.formatShortDate(_normalizedFromDate!)}; '
-                        'se normalizó al lunes ${WeekCalculator.formatShortDate(startDate)}.',
+                        'se ajustó al inicio de esa semana (${WeekCalculator.formatShortDate(startDate)}).',
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: theme.colorScheme.onSurface,
                         ),
@@ -1479,8 +1481,7 @@ class _ConfirmImportBackupDialog extends StatelessWidget {
               ),
               _SummaryRow(
                 label: 'Fecha de inicio',
-                value:
-                    'Lunes ${WeekCalculator.formatShortDate(snap.settings.startDate)}',
+                value: WeekCalculator.formatShortDate(snap.settings.startDate),
               ),
               _SummaryRow(
                 label: 'Umbral de alerta',

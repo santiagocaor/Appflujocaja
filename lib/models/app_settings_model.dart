@@ -4,9 +4,10 @@ class AppSettingsModel {
   AppSettingsModel({
     required DateTime startDate,
     this.lowBalanceThresholdCents = 0,
-  }) : startDate = WeekCalculator.startOfWeek(startDate);
+  }) : startDate = WeekCalculator.startOfMonthBoundedWeek(startDate);
 
-  /// Fecha de inicio de la proyección, siempre normalizada al lunes de su semana.
+  /// Fecha de inicio de la proyección, siempre normalizada al inicio de su tramo
+  /// semanal dentro del mes calendario (lunes o día 1 del mes).
   /// Los saldos iniciales de las cuentas representan el saldo al comienzo de esta semana.
   final DateTime startDate;
 

@@ -340,9 +340,7 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
 
     for (final tx in allTransactions) {
       if (WeekCalculator.compareDates(tx.date, startDate) < 0) continue;
-      final weekKey = WeekCalculator.toIsoDate(
-        WeekCalculator.startOfWeek(tx.date),
-      );
+      final weekKey = WeekCalculator.periodKeyForDate(tx.date);
       if (!selectedMonthWeekKeys.contains(weekKey)) continue;
       if (tx.conceptId == null) continue;
 

@@ -43,13 +43,14 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      // Encabezado, semanas de diciembre 2026 (4 semanas) y filas fijas de resumen
+      // Encabezado, semanas de diciembre 2026 cortadas al mes calendario (01-06 .. 28-31 Dic)
       expect(find.text('Flujo de Caja Semanal'), findsOneWidget);
       expect(find.text('Diciembre 2026'), findsOneWidget);
+      expect(find.text('01-06 Dic'), findsOneWidget);
       expect(find.text('07-13 Dic'), findsOneWidget);
       expect(find.text('14-20 Dic'), findsOneWidget);
       expect(find.text('21-27 Dic'), findsOneWidget);
-      expect(find.text('28 Dic-03 Ene'), findsOneWidget);
+      expect(find.text('28-31 Dic'), findsOneWidget);
       expect(find.text('Total Mes'), findsOneWidget);
 
       expect(find.text('Saldo Inicial'), findsOneWidget);
@@ -111,6 +112,7 @@ void main() {
       await tester.tap(find.byTooltip('Mes siguiente'));
       await tester.pumpAndSettle();
       expect(find.text('Enero 2027'), findsOneWidget);
+      expect(find.text('01-03 Ene'), findsOneWidget);
       expect(find.text('04-10 Ene'), findsOneWidget);
 
       await tester.tap(find.text('Hoy'));

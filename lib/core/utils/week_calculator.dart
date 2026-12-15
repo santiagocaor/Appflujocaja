@@ -1,5 +1,6 @@
-/// Utilidades puras de calendario para fechas sin hora, ciclo semanal estricto
-/// de lunes a domingo y agrupación por "mes de la matriz".
+/// Utilidades puras de calendario para fechas sin hora, ciclo semanal de lunes
+/// a domingo **acotado a los límites de cada mes calendario** (del 1 al último
+/// día del mes).
 ///
 /// Regla crítica: nunca se utiliza [Duration] para sumar o restar días porque
 /// en fechas con cambio de horario (DST) puede desplazar la fecha un día.
@@ -71,96 +72,118 @@ class WeekCalculator {
   static int daysInMonth(int year, int month) =>
       DateTime(year, month + 1, 0).day;
 
-  /// Devuelve el lunes de la semana a la que pertenece [date].
+  /// Devuelve el lunes calendario de la semana a la que pertenece [date].
   /// En Dart: `DateTime.monday == 1`, ..., `DateTime.sunday == 7`.
   static DateTime startOfWeek(DateTime date) =>
       DateTime(date.year, date.month, date.day - (date.weekday - 1));
 
-  /// Devuelve el domingo de la semana a la que pertenece [date].
+  /// Devuelve el domingo calendario de la semana a la que pertenece [date].
   static DateTime endOfWeek(DateTime date) {
     final monday = startOfWeek(date);
     return DateTime(monday.year, monday.month, monday.day + 6);
   }
 
-  /// Devuelve el rango [WeekRange] (lunes a domingo) que contiene a [date].
+  /// Devuelve el inicio del tramo semanal acotado al mes calendario de [date]:
+  /// el lunes de la semana, o el día `1` del mes si ese lunes cae en el mes anterior.
+  static DateTime startOfMonthBoundedWeek(DateTime date) {
+    final d = dateOnly(date);
+    final monday = startOfWeek(d);
+    final firstOfMonth = DateTime(d.year, d.month, 1);
+    return compareDates(monday, firstOfMonth) < 0 ? firstOfMonth : monday;
+  }
+
+  /// Devuelve el fin del tramo semanal acotado al mes calendario de [date]:
+  /// el domingo de la semana, o el último día del mes si ese domingo cae en el mes siguiente.
+  static DateTime endOfMonthBoundedWeek(DateTime date) {
+    final d = dateOnly(date);
+    final sunday = endOfWeek(d);
+    final lastOfMonth = DateTime(d.year, d.month, daysInMonth(d.year, d.month));
+    return compareDates(sunday, lastOfMonth) > 0 ? lastOfMonth : sunday;
+  }
+
+  /// Clave estable (`YYYY-MM-DD` del inicio del tramo semanal acotado al mes)
+  /// a la que pertenece [date].
+  static String periodKeyForDate(DateTime date) =>
+      toIsoDate(startOfMonthBoundedWeek(date));
+
+  /// Devuelve el rango [WeekRange] (lunes a domingo acotado al mes calendario)
+  /// que contiene a [date].
   static WeekRange weekOf(DateTime date, {int weekIndexInMonth = 0}) {
-    final monday = startOfWeek(date);
     return WeekRange(
-      start: monday,
-      end: DateTime(monday.year, monday.month, monday.day + 6),
+      start: startOfMonthBoundedWeek(date),
+      end: endOfMonthBoundedWeek(date),
       weekIndexInMonth: weekIndexInMonth,
     );
   }
 
-  /// Devuelve las 4 o 5 semanas que pertenecen al "mes de la matriz" indicado.
+  /// Devuelve los tramos semanales (lunes a domingo) acotados estrictamente al
+  /// mes calendario `[1 .. último día del mes]`.
   ///
-  /// Una semana pertenece al mes en el que cae su **lunes**, aunque su domingo
-  /// caiga en el mes siguiente.
+  /// Ejemplo Diciembre 2026:
+  /// `01-06 Dic`, `07-13 Dic`, `14-20 Dic`, `21-27 Dic`, `28-31 Dic`.
+  /// Ejemplo Enero 2027:
+  /// `01-03 Ene`, `04-10 Ene`, `11-17 Ene`, `18-24 Ene`, `25-31 Ene`.
   static List<WeekRange> weeksForMatrixMonth(int year, int month) {
-    final firstOfMonth = DateTime(year, month, 1);
-    final daysUntilFirstMonday = firstOfMonth.weekday == DateTime.monday
-        ? 0
-        : 8 - firstOfMonth.weekday;
+    final lastDay = daysInMonth(year, month);
+    final lastOfMonth = DateTime(year, month, lastDay);
+    var currentStart = DateTime(year, month, 1);
 
-    var currentMonday = DateTime(year, month, 1 + daysUntilFirstMonday);
     final weeks = <WeekRange>[];
     var index = 1;
 
-    while (currentMonday.year == year && currentMonday.month == month) {
+    while (compareDates(currentStart, lastOfMonth) <= 0) {
+      final rawSunday = endOfWeek(currentStart);
+      final segmentEnd = compareDates(rawSunday, lastOfMonth) > 0
+          ? lastOfMonth
+          : rawSunday;
+
       weeks.add(
         WeekRange(
-          start: currentMonday,
-          end: DateTime(
-            currentMonday.year,
-            currentMonday.month,
-            currentMonday.day + 6,
-          ),
+          start: currentStart,
+          end: segmentEnd,
           weekIndexInMonth: index,
         ),
       );
-      currentMonday = DateTime(
-        currentMonday.year,
-        currentMonday.month,
-        currentMonday.day + 7,
-      );
+
+      currentStart = addDays(segmentEnd, 1);
       index++;
     }
 
     return weeks;
   }
 
-  /// Devuelve el (año, mes) del "mes de la matriz" al que pertenece [date].
+  /// Devuelve el (año, mes) calendario al que pertenece [date].
   static ({int year, int month}) matrixMonthForDate(DateTime date) {
-    final monday = startOfWeek(date);
-    return (year: monday.year, month: monday.month);
+    final d = dateOnly(date);
+    return (year: d.year, month: d.month);
   }
 
-  /// Genera todas las semanas contiguas desde la semana de [from] hasta la
-  /// semana de [to] (ambas inclusive). Si [to] < [from], devuelve lista vacía.
+  /// Genera todos los tramos semanales contiguos (acotados al límite de cada mes)
+  /// desde el tramo que contiene a [from] hasta el tramo que contiene a [to]
+  /// (ambos inclusive). Si [to] < [from], devuelve lista vacía.
   static List<WeekRange> weeksBetween(DateTime from, DateTime to) {
-    final startMonday = startOfWeek(from);
-    final endMonday = startOfWeek(to);
-    if (compareDates(endMonday, startMonday) < 0) {
+    final startSegment = startOfMonthBoundedWeek(from);
+    final endSegment = startOfMonthBoundedWeek(to);
+    if (compareDates(endSegment, startSegment) < 0) {
       return const <WeekRange>[];
     }
 
     final result = <WeekRange>[];
-    var current = startMonday;
-    while (compareDates(current, endMonday) <= 0) {
-      result.add(
-        WeekRange(
-          start: current,
-          end: DateTime(current.year, current.month, current.day + 6),
-        ),
-      );
-      current = DateTime(current.year, current.month, current.day + 7);
+    var currentStart = startSegment;
+    while (compareDates(currentStart, endSegment) <= 0) {
+      final segmentEnd = endOfMonthBoundedWeek(currentStart);
+      result.add(WeekRange(start: currentStart, end: segmentEnd));
+      currentStart = addDays(segmentEnd, 1);
     }
     return result;
   }
 
   /// Fecha sugerida al agregar un movimiento dentro de una semana:
-  /// hoy si cae en esa semana, o el lunes de esa semana en caso contrario.
-  static DateTime defaultDateForWeek(WeekRange week, {DateTime? referenceToday}) {
+  /// hoy si cae en esa semana, o el primer día de esa semana en caso contrario.
+  static DateTime defaultDateForWeek(
+    WeekRange week, {
+    DateTime? referenceToday,
+  }) {
     final todayDate = dateOnly(referenceToday ?? DateTime.now());
     if (week.contains(todayDate)) {
       return todayDate;
@@ -210,7 +233,8 @@ class WeekCalculator {
   }
 }
 
-/// Representa una semana estricta de lunes ([start]) a domingo ([end]).
+/// Representa un tramo semanal de lunes a domingo acotado al mes calendario
+/// ([start] .. [end], ambos dentro del mismo mes).
 class WeekRange {
   const WeekRange({
     required this.start,
@@ -218,33 +242,37 @@ class WeekRange {
     this.weekIndexInMonth = 0,
   });
 
-  /// Lunes de la semana (siempre sin hora).
+  /// Inicio del tramo semanal (lunes o día 1 del mes, siempre sin hora).
   final DateTime start;
 
-  /// Domingo de la semana (siempre sin hora).
+  /// Fin del tramo semanal (domingo o último día del mes, siempre sin hora).
   final DateTime end;
 
-  /// Índice 1-based dentro del mes de la matriz (1..5), o 0 si no aplica.
+  /// Índice 1-based dentro del mes calendario (1..6), o 0 si no aplica.
   final int weekIndexInMonth;
 
-  /// Clave estable basada en la fecha del lunes (`YYYY-MM-DD`).
+  /// Clave estable basada en la fecha de inicio del tramo (`YYYY-MM-DD`).
   String get key => WeekCalculator.toIsoDate(start);
 
-  /// Indica si [date] (sin hora) cae dentro de esta semana (inclusive).
+  /// Indica si [date] (sin hora) cae dentro de este tramo (inclusive).
   bool contains(DateTime date) {
     return WeekCalculator.compareDates(date, start) >= 0 &&
         WeekCalculator.compareDates(date, end) <= 0;
   }
 
   /// Etiqueta de rango para encabezado de columna:
-  /// - Mismo mes: `07-13 Dic`
-  /// - Cruce de mes o año: `28 Dic-03 Ene`
+  /// - Un solo día (ej. mes que empieza en domingo o termina en lunes): `01 Nov`
+  /// - Mismo mes: `01-06 Dic`, `28-31 Dic`, `01-03 Ene`
+  /// - Cruce de mes (respaldo genérico): `28 Dic-03 Ene`
   String formatHeaderRange() {
     final startDay = start.day.toString().padLeft(2, '0');
     final endDay = end.day.toString().padLeft(2, '0');
     final startMonth = WeekCalculator.shortMonthName(start.month);
     final endMonth = WeekCalculator.shortMonthName(end.month);
 
+    if (WeekCalculator.isSameDay(start, end)) {
+      return '$startDay $startMonth';
+    }
     if (start.month == end.month && start.year == end.year) {
       return '$startDay-$endDay $startMonth';
     }
@@ -260,7 +288,14 @@ class WeekRange {
   }
 
   @override
-  int get hashCode => Object.hash(start.year, start.month, start.day);
+  int get hashCode => Object.hash(
+    start.year,
+    start.month,
+    start.day,
+    end.year,
+    end.month,
+    end.day,
+  );
 
   @override
   String toString() =>

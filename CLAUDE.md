@@ -14,8 +14,8 @@ Aplicación multiplataforma en **Flutter** (*mobile-first*, con soporte para Web
 - **Tabla matriz:** `two_dimensional_scrollables` (`TableView`) para scroll bidireccional con columna y filas fijas (no sincronizar scroll manualmente).
 - **Dinero:** Todos los montos se almacenan como enteros en centavos (`int`), siempre positivos (el signo depende del tipo). Moneda y locale: **`COP` / `es_CO`**.
 - **Fechas sin hora:** Toda fecha de negocio es solo fecha (año, mes, día), sin hora ni zona horaria. Para sumar o restar días usar **siempre** aritmética de calendario `DateTime(y, m, d + n)`. **Nunca** `Duration(days: n)` (evita bugs de DST).
-- **Ciclo semanal:** Estricto de lunes a domingo (`lunes = DateTime(d.year, d.month, d.day - (d.weekday - 1))`, `domingo = DateTime(lunes.year, lunes.month, lunes.day + 6)`).
-- **"Mes de la matriz":** Agrupa las semanas cuyo **lunes** cae en ese mes (4 o 5 semanas). La columna `Total Mes` y los presupuestos mensuales usan esta definición.
+- **Ciclo semanal con corte mensual:** Semanas de lunes a domingo **acotadas a los límites de cada mes calendario** (del día `1` al último día del mes). Si un mes no empieza en lunes o no termina en domingo, la primera y/o última semana se recortan al límite del mes (ej. Dic 2026: `01-06 Dic`, `07-13 Dic`, `14-20 Dic`, `21-27 Dic`, `28-31 Dic`; Ene 2027: `01-03 Ene`, `04-10 Ene`...).
+- **"Mes de la matriz":** Corresponde estrictamente al mes calendario completo (`1` al `28/29/30/31`). La columna `Total Mes` y los presupuestos mensuales suman exactamente los movimientos de ese mes sin mezclar días de meses adyacentes.
 - **Cuentas y Tarjeta de Crédito:** La Tarjeta de Crédito es una cuenta con saldo propio (deuda en negativo). Pagarla es una `transfer`. El saldo global es la suma de los saldos de todas las cuentas.
 - **Transferencias:** Tienen cuenta origen y destino, sin categoría. No suman a Total Ingresos ni a Total Gastos y no alteran el saldo global. Se muestran en sección informativa aparte.
 - **Recurrencias:** Generadas al vuelo por `RecurrenceEngine` para el rango consultado (sin persistir instancias). Ediciones/eliminaciones puntuales y marcar como Realizado guardan `RecurrenceException` por fecha original.
@@ -52,7 +52,7 @@ Aplicación multiplataforma en **Flutter** (*mobile-first*, con soporte para Web
 
 ## Reglas de negocio resumidas
 
-1. **Fecha de inicio:** Configurable, normalizada a su lunes. Los saldos iniciales de cada cuenta corresponden al inicio de esa semana. No se admiten movimientos anteriores a esa semana.
+1. **Fecha de inicio:** Configurable, normalizada al inicio de su tramo semanal dentro del mes (lunes o día `1` del mes). Los saldos iniciales de cada cuenta corresponden al inicio de esa semana. No se admiten movimientos anteriores a esa semana.
 2. **Arrastre continuo (rollover):** `Saldo Final(N) = Saldo Inicial(N) + Ingresos(N) − Gastos(N)`. `Saldo Inicial(N+1) = Saldo Final(N)` sin cortes entre meses ni años.
 3. **Tipos de movimiento:** `income` y `expense` deducen su tipo de la Macro-categoría raíz de su Concepto (`Macro-categoría → Subcategoría → Concepto`). `transfer` solo requiere cuentas origen/destino distintas.
 4. **Recurrencias:** `Única`, `Semanal`, `Quincenal` (cada 14 días), `Mensual` (día fijo; si no existe en el mes, último día del mes) y `Cada X días`. Con fin opcional por fecha o cantidad de repeticiones.
