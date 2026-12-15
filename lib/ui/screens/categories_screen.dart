@@ -1,0 +1,1436 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../core/utils/category_icons.dart';
+import '../../core/utils/money.dart';
+import '../../models/concept_model.dart';
+import '../../models/macro_category_model.dart';
+import '../../models/subcategory_model.dart';
+import '../../providers/cashflow_providers.dart';
+import '../../repositories/cash_flow_repository.dart';
+
+/// Pantalla de gestión jerárquica (Fase 3):
+/// Macro-categorías -> Subcategorías -> Conceptos.
+class CategoriesScreen extends ConsumerStatefulWidget {
+  const CategoriesScreen({super.key});
+
+  @override
+  ConsumerState<CategoriesScreen> createState() => _CategoriesScreenState();
+}
+
+class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
+  static const _uuid = Uuid();
+
+  MacroCategoryType _selectedType = MacroCategoryType.expense;
+  bool _showArchived = false;
+
+  Future<void> _openMacroDialog({
+    required CashFlowSnapshot snapshot,
+    MacroCategoryModel? existing,
+  }) async {
+    final result = await showDialog<_MacroDialogResult>(
+      context: context,
+      builder: (ctx) => _MacroCategoryEditorDialog(
+        existing: existing,
+        defaultType: _selectedType,
+      ),
+    );
+    if (result == null || !mounted) return;
+
+    final nextOrder = existing?.sortOrder ??
+        snapshot.macroCategories
+            .where((m) => m.type == result.type)
+            .length;
+
+    final model = MacroCategoryModel(
+      id: existing?.id ?? 'macro_${_uuid.v4()}',
+      name: result.name,
+      type: result.type,
+      colorValue: result.colorValue,
+      iconCodePoint: result.iconCodePoint,
+      sortOrder: nextOrder,
+      isArchived: existing?.isArchived ?? false,
+    );
+
+    await ref.read(cashFlowDataProvider.notifier).saveMacroCategory(model);
+  }
+
+  Future<void> _openSubcategoryDialog({
+    required CashFlowSnapshot snapshot,
+    required MacroCategoryModel parentMacro,
+    SubcategoryModel? existing,
+  }) async {
+    final availableMacros = snapshot.macroCategories
+        .where((m) => !m.isArchived && m.type == parentMacro.type)
+        .toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+
+    if (!availableMacros.any((m) => m.id == parentMacro.id)) {
+      availableMacros.insert(0, parentMacro);
+    }
+
+    final result = await showDialog<_SubcategoryDialogResult>(
+      context: context,
+      builder: (ctx) => _SubcategoryEditorDialog(
+        existing: existing,
+        initialMacroId: existing?.macroCategoryId ?? parentMacro.id,
+        availableMacros: availableMacros,
+        defaultIconCodePoint:
+            existing?.iconCodePoint ?? parentMacro.iconCodePoint,
+      ),
+    );
+    if (result == null || !mounted) return;
+
+    final nextOrder = existing?.sortOrder ??
+        snapshot.subcategories
+            .where((s) => s.macroCategoryId == result.macroCategoryId)
+            .length;
+
+    final model = SubcategoryModel(
+      id: existing?.id ?? 'sub_${_uuid.v4()}',
+      macroCategoryId: result.macroCategoryId,
+      name: result.name,
+      iconCodePoint: result.iconCodePoint,
+      sortOrder: nextOrder,
+      isArchived: existing?.isArchived ?? false,
+    );
+
+    await ref.read(cashFlowDataProvider.notifier).saveSubcategory(model);
+  }
+
+  Future<void> _openConceptDialog({
+    required CashFlowSnapshot snapshot,
+    required MacroCategoryModel parentMacro,
+    required SubcategoryModel parentSub,
+    ConceptModel? existing,
+  }) async {
+    final macrosOfSameType = <String>{
+      for (final m in snapshot.macroCategories)
+        if (m.type == parentMacro.type) m.id,
+    };
+    final availableSubs = snapshot.subcategories
+        .where(
+          (s) => !s.isArchived && macrosOfSameType.contains(s.macroCategoryId),
+        )
+        .toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+
+    if (!availableSubs.any((s) => s.id == parentSub.id)) {
+      availableSubs.insert(0, parentSub);
+    }
+
+    final macroById = <String, MacroCategoryModel>{
+      for (final m in snapshot.macroCategories) m.id: m,
+    };
+
+    final result = await showDialog<_ConceptDialogResult>(
+      context: context,
+      builder: (ctx) => _ConceptEditorDialog(
+        existing: existing,
+        initialSubcategoryId: existing?.subcategoryId ?? parentSub.id,
+        availableSubcategories: availableSubs,
+        macroById: macroById,
+      ),
+    );
+    if (result == null || !mounted) return;
+
+    final nextOrder = existing?.sortOrder ??
+        snapshot.concepts
+            .where((c) => c.subcategoryId == result.subcategoryId)
+            .length;
+
+    final model = ConceptModel(
+      id: existing?.id ?? 'concept_${_uuid.v4()}',
+      subcategoryId: result.subcategoryId,
+      name: result.name,
+      budgetCents: result.budgetCents,
+      budgetPeriod: result.budgetPeriod,
+      sortOrder: nextOrder,
+      isArchived: existing?.isArchived ?? false,
+    );
+
+    await ref.read(cashFlowDataProvider.notifier).saveConcept(model);
+  }
+
+  Future<void> _handleDeleteOrArchiveMacro(
+    CashFlowSnapshot snapshot,
+    MacroCategoryModel macro,
+  ) async {
+    final notifier = ref.read(cashFlowDataProvider.notifier);
+    if (macro.isArchived) {
+      await notifier.saveMacroCategory(macro.copyWith(isArchived: false));
+      return;
+    }
+
+    final hasChildren = snapshot.subcategories.any(
+      (s) => s.macroCategoryId == macro.id,
+    );
+
+    final confirmed = await _confirmArchiveOrDelete(
+      entityLabel: 'Macro-categoría "${macro.name}"',
+      canDeletePermanently: !hasChildren,
+      reasonForArchive:
+          'Contiene subcategorías asociadas. Se archivará para ocultar sus filas '
+          'sin perder el historial.',
+    );
+    if (confirmed != true) return;
+
+    if (hasChildren) {
+      await notifier.saveMacroCategory(macro.copyWith(isArchived: true));
+    } else {
+      await notifier.deleteMacroCategory(macro.id);
+    }
+  }
+
+  Future<void> _handleDeleteOrArchiveSubcategory(
+    CashFlowSnapshot snapshot,
+    SubcategoryModel sub,
+  ) async {
+    final notifier = ref.read(cashFlowDataProvider.notifier);
+    if (sub.isArchived) {
+      await notifier.saveSubcategory(sub.copyWith(isArchived: false));
+      return;
+    }
+
+    final hasChildren = snapshot.concepts.any((c) => c.subcategoryId == sub.id);
+    final confirmed = await _confirmArchiveOrDelete(
+      entityLabel: 'Subcategoría "${sub.name}"',
+      canDeletePermanently: !hasChildren,
+      reasonForArchive:
+          'Contiene conceptos asociados. Se archivará para conservar el historial.',
+    );
+    if (confirmed != true) return;
+
+    if (hasChildren) {
+      await notifier.saveSubcategory(sub.copyWith(isArchived: true));
+    } else {
+      await notifier.deleteSubcategory(sub.id);
+    }
+  }
+
+  Future<void> _handleDeleteOrArchiveConcept(
+    CashFlowSnapshot snapshot,
+    ConceptModel concept,
+  ) async {
+    final notifier = ref.read(cashFlowDataProvider.notifier);
+    if (concept.isArchived) {
+      await notifier.saveConcept(concept.copyWith(isArchived: false));
+      return;
+    }
+
+    final isReferenced =
+        snapshot.transactions.any((t) => t.conceptId == concept.id) ||
+        snapshot.recurringRules.any((r) => r.conceptId == concept.id) ||
+        snapshot.recurrenceExceptions.any(
+          (e) => e.overrideConceptId == concept.id,
+        );
+
+    final confirmed = await _confirmArchiveOrDelete(
+      entityLabel: 'Concepto "${concept.name}"',
+      canDeletePermanently: !isReferenced,
+      reasonForArchive:
+          'Tiene movimientos o recurrencias asociadas. Se archivará para '
+          'preservar tus saldos históricos.',
+    );
+    if (confirmed != true) return;
+
+    if (isReferenced) {
+      await notifier.saveConcept(concept.copyWith(isArchived: true));
+    } else {
+      await notifier.deleteConcept(concept.id);
+    }
+  }
+
+  Future<bool?> _confirmArchiveOrDelete({
+    required String entityLabel,
+    required bool canDeletePermanently,
+    required String reasonForArchive,
+  }) {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          canDeletePermanently ? 'Eliminar $entityLabel' : 'Archivar $entityLabel',
+        ),
+        content: Text(
+          canDeletePermanently
+              ? 'Esta acción eliminará permanentemente $entityLabel. ¿Continuar?'
+              : reasonForArchive,
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            key: const ValueKey<String>('confirm_hierarchy_delete'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: canDeletePermanently
+                ? FilledButton.styleFrom(
+                    backgroundColor: Theme.of(ctx).colorScheme.error,
+                    foregroundColor: Theme.of(ctx).colorScheme.onError,
+                  )
+                : null,
+            child: Text(canDeletePermanently ? 'Eliminar' : 'Archivar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final snapshotAsync = ref.watch(cashFlowDataProvider);
+    final theme = Theme.of(context);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'Macro-categorías y conceptos',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+        actions: <Widget>[
+          Tooltip(
+            message: _showArchived
+                ? 'Ocultar archivados'
+                : 'Mostrar archivados',
+            child: IconButton(
+              key: const ValueKey<String>('toggle_show_archived'),
+              onPressed: () => setState(() => _showArchived = !_showArchived),
+              icon: Icon(
+                _showArchived
+                    ? Icons.inventory_2
+                    : Icons.inventory_2_outlined,
+                color: _showArchived ? theme.colorScheme.primary : null,
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
+      floatingActionButton: snapshotAsync.maybeWhen(
+        data: (snapshot) => FloatingActionButton.extended(
+          key: const ValueKey<String>('add_macro_button'),
+          onPressed: () => _openMacroDialog(snapshot: snapshot),
+          icon: const Icon(Icons.add),
+          label: const Text('Macro-categoría'),
+        ),
+        orElse: () => null,
+      ),
+      body: snapshotAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (err, _) => Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text('Error cargando jerarquía: $err'),
+          ),
+        ),
+        data: (snapshot) {
+          final macros = snapshot.macroCategories
+              .where(
+                (m) =>
+                    m.type == _selectedType &&
+                    (_showArchived || !m.isArchived),
+              )
+              .toList()
+            ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+
+          return Column(
+            children: <Widget>[
+              Container(
+                width: double.infinity,
+                color: theme.colorScheme.surface,
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 820),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        SegmentedButton<MacroCategoryType>(
+                          segments: const <ButtonSegment<MacroCategoryType>>[
+                            ButtonSegment<MacroCategoryType>(
+                              value: MacroCategoryType.expense,
+                              label: Text('Gastos'),
+                              icon: Icon(Icons.arrow_upward),
+                            ),
+                            ButtonSegment<MacroCategoryType>(
+                              value: MacroCategoryType.income,
+                              label: Text('Ingresos'),
+                              icon: Icon(Icons.arrow_downward),
+                            ),
+                          ],
+                          selected: <MacroCategoryType>{_selectedType},
+                          onSelectionChanged: (sel) {
+                            setState(() => _selectedType = sel.first);
+                          },
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Jerarquía: Macro-categoría → Subcategoría → Concepto '
+                          '(los movimientos y presupuestos se asignan a cada Concepto).',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: macros.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(32),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Icon(
+                                Icons.account_tree_outlined,
+                                size: 44,
+                                color: theme.colorScheme.outline,
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                'No hay Macro-categorías de ${_selectedType.labelEs.toLowerCase()}',
+                                style: theme.textTheme.titleSmall,
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Usa el botón "+ Macro-categoría" para crear la primera.',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+                        itemCount: macros.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 14),
+                        itemBuilder: (context, index) {
+                          final macro = macros[index];
+                          return Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 820),
+                              child: _buildMacroCard(
+                                theme: theme,
+                                snapshot: snapshot,
+                                macro: macro,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildMacroCard({
+    required ThemeData theme,
+    required CashFlowSnapshot snapshot,
+    required MacroCategoryModel macro,
+  }) {
+    final macroColor = Color(macro.colorValue);
+    final subs = snapshot.subcategories
+        .where(
+          (s) =>
+              s.macroCategoryId == macro.id && (_showArchived || !s.isArchived),
+        )
+        .toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+
+    return Card(
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: macro.isArchived
+              ? theme.colorScheme.outlineVariant
+              : macroColor.withValues(alpha: 0.4),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          // Nivel 1: Macro-categoría
+          Container(
+            color: macroColor.withValues(alpha: macro.isArchived ? 0.04 : 0.1),
+            padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+            child: Row(
+              children: <Widget>[
+                CircleAvatar(
+                  radius: 17,
+                  backgroundColor: macroColor.withValues(alpha: 0.18),
+                  foregroundColor: macroColor,
+                  child: Icon(
+                    CategoryIcons.fromCodePoint(macro.iconCodePoint),
+                    size: 18,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Flexible(
+                            child: Text(
+                              macro.name,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                decoration: macro.isArchived
+                                    ? TextDecoration.lineThrough
+                                    : null,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (macro.isArchived) ...<Widget>[
+                            const SizedBox(width: 6),
+                            _TagPill(
+                              label: 'Archivada',
+                              color: theme.colorScheme.outline,
+                            ),
+                          ],
+                        ],
+                      ),
+                      Text(
+                        'Macro-categoría · ${subs.length} subcategoría(s)',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!macro.isArchived)
+                  TextButton.icon(
+                    key: ValueKey<String>('add_sub_${macro.id}'),
+                    onPressed: () => _openSubcategoryDialog(
+                      snapshot: snapshot,
+                      parentMacro: macro,
+                    ),
+                    icon: const Icon(Icons.add, size: 16),
+                    label: const Text('Subcategoría'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                IconButton(
+                  key: ValueKey<String>('edit_macro_${macro.id}'),
+                  onPressed: () =>
+                      _openMacroDialog(snapshot: snapshot, existing: macro),
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  tooltip: 'Editar macro-categoría',
+                  visualDensity: VisualDensity.compact,
+                ),
+                IconButton(
+                  key: ValueKey<String>('delete_macro_${macro.id}'),
+                  onPressed: () =>
+                      _handleDeleteOrArchiveMacro(snapshot, macro),
+                  icon: Icon(
+                    macro.isArchived
+                        ? Icons.unarchive_outlined
+                        : Icons.delete_outline,
+                    size: 18,
+                    color: macro.isArchived
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.error,
+                  ),
+                  tooltip: macro.isArchived
+                      ? 'Restaurar'
+                      : 'Eliminar o archivar',
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
+            ),
+          ),
+
+          if (subs.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Text(
+                'Sin subcategorías. Agrega una para organizar tus conceptos.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              child: Column(
+                children: <Widget>[
+                  for (var i = 0; i < subs.length; i++) ...<Widget>[
+                    _buildSubcategoryBlock(
+                      theme: theme,
+                      snapshot: snapshot,
+                      macro: macro,
+                      sub: subs[i],
+                    ),
+                    if (i < subs.length - 1) const SizedBox(height: 10),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSubcategoryBlock({
+    required ThemeData theme,
+    required CashFlowSnapshot snapshot,
+    required MacroCategoryModel macro,
+    required SubcategoryModel sub,
+  }) {
+    final macroColor = Color(macro.colorValue);
+    final concepts = snapshot.concepts
+        .where(
+          (c) => c.subcategoryId == sub.id && (_showArchived || !c.isArchived),
+        )
+        .toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+
+    return Container(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.7),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          // Nivel 2: Subcategoría
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+            child: Row(
+              children: <Widget>[
+                Icon(
+                  CategoryIcons.fromCodePoint(
+                    sub.iconCodePoint ?? macro.iconCodePoint,
+                  ),
+                  size: 16,
+                  color: macroColor,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Flexible(
+                            child: Text(
+                              sub.name,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                decoration: sub.isArchived
+                                    ? TextDecoration.lineThrough
+                                    : null,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (sub.isArchived) ...<Widget>[
+                            const SizedBox(width: 6),
+                            _TagPill(
+                              label: 'Archivada',
+                              color: theme.colorScheme.outline,
+                            ),
+                          ],
+                        ],
+                      ),
+                      Text(
+                        'Subcategoría · ${concepts.length} concepto(s)',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!sub.isArchived)
+                  TextButton.icon(
+                    key: ValueKey<String>('add_concept_${sub.id}'),
+                    onPressed: () => _openConceptDialog(
+                      snapshot: snapshot,
+                      parentMacro: macro,
+                      parentSub: sub,
+                    ),
+                    icon: const Icon(Icons.add, size: 15),
+                    label: const Text('Concepto'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                IconButton(
+                  key: ValueKey<String>('edit_sub_${sub.id}'),
+                  onPressed: () => _openSubcategoryDialog(
+                    snapshot: snapshot,
+                    parentMacro: macro,
+                    existing: sub,
+                  ),
+                  icon: const Icon(Icons.edit_outlined, size: 17),
+                  tooltip: 'Editar subcategoría',
+                  visualDensity: VisualDensity.compact,
+                ),
+                IconButton(
+                  key: ValueKey<String>('delete_sub_${sub.id}'),
+                  onPressed: () =>
+                      _handleDeleteOrArchiveSubcategory(snapshot, sub),
+                  icon: Icon(
+                    sub.isArchived
+                        ? Icons.unarchive_outlined
+                        : Icons.delete_outline,
+                    size: 17,
+                    color: sub.isArchived
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.error,
+                  ),
+                  tooltip: sub.isArchived ? 'Restaurar' : 'Eliminar o archivar',
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
+            ),
+          ),
+
+          if (concepts.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(36, 0, 12, 10),
+              child: Text(
+                'Sin conceptos todavía.',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.outline,
+                ),
+              ),
+            )
+          else ...<Widget>[
+            const Divider(height: 1),
+            for (var j = 0; j < concepts.length; j++) ...<Widget>[
+              _buildConceptRow(
+                theme: theme,
+                snapshot: snapshot,
+                macro: macro,
+                sub: sub,
+                concept: concepts[j],
+              ),
+              if (j < concepts.length - 1)
+                Divider(
+                  height: 1,
+                  indent: 34,
+                  color: theme.colorScheme.outlineVariant.withValues(
+                    alpha: 0.5,
+                  ),
+                ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildConceptRow({
+    required ThemeData theme,
+    required CashFlowSnapshot snapshot,
+    required MacroCategoryModel macro,
+    required SubcategoryModel sub,
+    required ConceptModel concept,
+  }) {
+    final hasBudget =
+        concept.budgetCents != null && concept.budgetPeriod != null;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(34, 6, 6, 6),
+      child: Row(
+        children: <Widget>[
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: Color(macro.colorValue).withValues(alpha: 0.7),
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                Text(
+                  concept.name,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    decoration: concept.isArchived
+                        ? TextDecoration.lineThrough
+                        : null,
+                  ),
+                ),
+                if (hasBudget)
+                  _TagPill(
+                    label:
+                        '${Money.format(concept.budgetCents!)} / ${concept.budgetPeriod!.labelEs}',
+                    color: theme.colorScheme.primary,
+                  ),
+                if (concept.isArchived)
+                  _TagPill(
+                    label: 'Archivado',
+                    color: theme.colorScheme.outline,
+                  ),
+              ],
+            ),
+          ),
+          IconButton(
+            key: ValueKey<String>('edit_concept_${concept.id}'),
+            onPressed: () => _openConceptDialog(
+              snapshot: snapshot,
+              parentMacro: macro,
+              parentSub: sub,
+              existing: concept,
+            ),
+            icon: const Icon(Icons.edit_outlined, size: 16),
+            tooltip: 'Editar concepto',
+            visualDensity: VisualDensity.compact,
+          ),
+          IconButton(
+            key: ValueKey<String>('delete_concept_${concept.id}'),
+            onPressed: () => _handleDeleteOrArchiveConcept(snapshot, concept),
+            icon: Icon(
+              concept.isArchived
+                  ? Icons.unarchive_outlined
+                  : Icons.delete_outline,
+              size: 16,
+              color: concept.isArchived
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.error,
+            ),
+            tooltip: concept.isArchived ? 'Restaurar' : 'Eliminar o archivar',
+            visualDensity: VisualDensity.compact,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TagPill extends StatelessWidget {
+  const _TagPill({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+
+// =============================================================================
+// Diálogos con ciclo de vida propio de TextEditingController
+// =============================================================================
+
+class _MacroDialogResult {
+  const _MacroDialogResult({
+    required this.name,
+    required this.type,
+    required this.colorValue,
+    required this.iconCodePoint,
+  });
+
+  final String name;
+  final MacroCategoryType type;
+  final int colorValue;
+  final int iconCodePoint;
+}
+
+class _MacroCategoryEditorDialog extends StatefulWidget {
+  const _MacroCategoryEditorDialog({
+    required this.existing,
+    required this.defaultType,
+  });
+
+  final MacroCategoryModel? existing;
+  final MacroCategoryType defaultType;
+
+  @override
+  State<_MacroCategoryEditorDialog> createState() =>
+      _MacroCategoryEditorDialogState();
+}
+
+class _MacroCategoryEditorDialogState
+    extends State<_MacroCategoryEditorDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameController;
+  late MacroCategoryType _type;
+  late int _colorValue;
+  late int _iconCodePoint;
+
+  @override
+  void initState() {
+    super.initState();
+    final ex = widget.existing;
+    _nameController = TextEditingController(text: ex?.name ?? '');
+    _type = ex?.type ?? widget.defaultType;
+    _colorValue =
+        ex?.colorValue ??
+        (_type == MacroCategoryType.income
+            ? CategoryIcons.colorPalette.first.toARGB32()
+            : CategoryIcons.colorPalette[3].toARGB32());
+    _iconCodePoint = ex?.iconCodePoint ?? Icons.folder_outlined.codePoint;
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    Navigator.of(context).pop(
+      _MacroDialogResult(
+        name: _nameController.text.trim(),
+        type: _type,
+        colorValue: _colorValue,
+        iconCodePoint: _iconCodePoint,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isNew = widget.existing == null;
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: Text(isNew ? 'Nueva Macro-categoría' : 'Editar Macro-categoría'),
+      content: SizedBox(
+        width: 420,
+        child: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                TextFormField(
+                  key: const ValueKey<String>('macro_dialog_name'),
+                  controller: _nameController,
+                  autofocus: true,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Nombre',
+                    hintText: 'Ej. Gastos Fijos, Ingresos Pasivos',
+                    border: OutlineInputBorder(),
+                  ),
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? 'Ingresa un nombre'
+                      : null,
+                ),
+                if (isNew) ...<Widget>[
+                  const SizedBox(height: 14),
+                  SegmentedButton<MacroCategoryType>(
+                    segments: const <ButtonSegment<MacroCategoryType>>[
+                      ButtonSegment(
+                        value: MacroCategoryType.expense,
+                        label: Text('Gasto'),
+                      ),
+                      ButtonSegment(
+                        value: MacroCategoryType.income,
+                        label: Text('Ingreso'),
+                      ),
+                    ],
+                    selected: <MacroCategoryType>{_type},
+                    onSelectionChanged: (sel) =>
+                        setState(() => _type = sel.first),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                Text('Color', style: theme.textTheme.labelMedium),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: CategoryIcons.colorPalette.map((color) {
+                    final argb = color.toARGB32();
+                    final selected = argb == _colorValue;
+                    return InkWell(
+                      onTap: () => setState(() => _colorValue = argb),
+                      borderRadius: BorderRadius.circular(18),
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                          border: selected
+                              ? Border.all(
+                                  color: theme.colorScheme.onSurface,
+                                  width: 2.5,
+                                )
+                              : null,
+                        ),
+                        child: selected
+                            ? const Icon(
+                                Icons.check,
+                                color: Colors.white,
+                                size: 16,
+                              )
+                            : null,
+                      ),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 14),
+                Text('Ícono', style: theme.textTheme.labelMedium),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: CategoryIcons.palette.map((icon) {
+                    final selected = icon.codePoint == _iconCodePoint;
+                    return InkWell(
+                      onTap: () =>
+                          setState(() => _iconCodePoint = icon.codePoint),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? Color(_colorValue).withValues(alpha: 0.16)
+                              : theme.colorScheme.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: selected
+                                ? Color(_colorValue)
+                                : theme.colorScheme.outlineVariant,
+                          ),
+                        ),
+                        child: Icon(
+                          icon,
+                          size: 18,
+                          color: selected
+                              ? Color(_colorValue)
+                              : theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          key: const ValueKey<String>('macro_dialog_confirm'),
+          onPressed: _submit,
+          child: Text(isNew ? 'Crear' : 'Guardar'),
+        ),
+      ],
+    );
+  }
+}
+
+class _SubcategoryDialogResult {
+  const _SubcategoryDialogResult({
+    required this.name,
+    required this.macroCategoryId,
+    required this.iconCodePoint,
+  });
+
+  final String name;
+  final String macroCategoryId;
+  final int iconCodePoint;
+}
+
+class _SubcategoryEditorDialog extends StatefulWidget {
+  const _SubcategoryEditorDialog({
+    required this.existing,
+    required this.initialMacroId,
+    required this.availableMacros,
+    required this.defaultIconCodePoint,
+  });
+
+  final SubcategoryModel? existing;
+  final String initialMacroId;
+  final List<MacroCategoryModel> availableMacros;
+  final int defaultIconCodePoint;
+
+  @override
+  State<_SubcategoryEditorDialog> createState() =>
+      _SubcategoryEditorDialogState();
+}
+
+class _SubcategoryEditorDialogState extends State<_SubcategoryEditorDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameController;
+  late String _macroCategoryId;
+  late int _iconCodePoint;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.existing?.name ?? '');
+    _macroCategoryId = widget.initialMacroId;
+    _iconCodePoint = widget.defaultIconCodePoint;
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    Navigator.of(context).pop(
+      _SubcategoryDialogResult(
+        name: _nameController.text.trim(),
+        macroCategoryId: _macroCategoryId,
+        iconCodePoint: _iconCodePoint,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isNew = widget.existing == null;
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: Text(isNew ? 'Nueva Subcategoría' : 'Editar Subcategoría'),
+      content: SizedBox(
+        width: 420,
+        child: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                DropdownButtonFormField<String>(
+                  value: _macroCategoryId,
+                  decoration: const InputDecoration(
+                    labelText: 'Macro-categoría',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: widget.availableMacros
+                      .map(
+                        (m) => DropdownMenuItem<String>(
+                          value: m.id,
+                          child: Text(m.name),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _macroCategoryId = v);
+                  },
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  key: const ValueKey<String>('sub_dialog_name'),
+                  controller: _nameController,
+                  autofocus: true,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Nombre de la subcategoría',
+                    hintText: 'Ej. Vivienda, Salud, Educación',
+                    border: OutlineInputBorder(),
+                  ),
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? 'Ingresa un nombre'
+                      : null,
+                ),
+                const SizedBox(height: 14),
+                Text('Ícono', style: theme.textTheme.labelMedium),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: CategoryIcons.palette.map((icon) {
+                    final selected = icon.codePoint == _iconCodePoint;
+                    return InkWell(
+                      onTap: () =>
+                          setState(() => _iconCodePoint = icon.codePoint),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? theme.colorScheme.primary.withValues(
+                                  alpha: 0.14,
+                                )
+                              : theme.colorScheme.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: selected
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.outlineVariant,
+                          ),
+                        ),
+                        child: Icon(
+                          icon,
+                          size: 18,
+                          color: selected
+                              ? theme.colorScheme.primary
+                              : theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          key: const ValueKey<String>('sub_dialog_confirm'),
+          onPressed: _submit,
+          child: Text(isNew ? 'Crear' : 'Guardar'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ConceptDialogResult {
+  const _ConceptDialogResult({
+    required this.name,
+    required this.subcategoryId,
+    this.budgetCents,
+    this.budgetPeriod,
+  });
+
+  final String name;
+  final String subcategoryId;
+  final int? budgetCents;
+  final BudgetPeriod? budgetPeriod;
+}
+
+class _ConceptEditorDialog extends StatefulWidget {
+  const _ConceptEditorDialog({
+    required this.existing,
+    required this.initialSubcategoryId,
+    required this.availableSubcategories,
+    required this.macroById,
+  });
+
+  final ConceptModel? existing;
+  final String initialSubcategoryId;
+  final List<SubcategoryModel> availableSubcategories;
+  final Map<String, MacroCategoryModel> macroById;
+
+  @override
+  State<_ConceptEditorDialog> createState() => _ConceptEditorDialogState();
+}
+
+class _ConceptEditorDialogState extends State<_ConceptEditorDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameController;
+  late final TextEditingController _budgetController;
+  late String _subcategoryId;
+  late bool _hasBudget;
+  late BudgetPeriod _budgetPeriod;
+
+  @override
+  void initState() {
+    super.initState();
+    final ex = widget.existing;
+    _nameController = TextEditingController(text: ex?.name ?? '');
+    _subcategoryId = widget.initialSubcategoryId;
+    _hasBudget = ex?.budgetCents != null;
+    _budgetPeriod = ex?.budgetPeriod ?? BudgetPeriod.monthly;
+    _budgetController = TextEditingController(
+      text: ex?.budgetCents != null ? Money.formatForInput(ex!.budgetCents!) : '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _budgetController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    int? budgetCents;
+    BudgetPeriod? budgetPeriod;
+    if (_hasBudget) {
+      budgetCents = Money.tryParsePesosToCents(_budgetController.text);
+      budgetPeriod = _budgetPeriod;
+    }
+    Navigator.of(context).pop(
+      _ConceptDialogResult(
+        name: _nameController.text.trim(),
+        subcategoryId: _subcategoryId,
+        budgetCents: budgetCents,
+        budgetPeriod: budgetPeriod,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isNew = widget.existing == null;
+    return AlertDialog(
+      title: Text(isNew ? 'Nuevo Concepto' : 'Editar Concepto'),
+      content: SizedBox(
+        width: 420,
+        child: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  value: _subcategoryId,
+                  decoration: const InputDecoration(
+                    labelText: 'Subcategoría',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: widget.availableSubcategories.map((sub) {
+                    final macroName =
+                        widget.macroById[sub.macroCategoryId]?.name ?? '';
+                    return DropdownMenuItem<String>(
+                      value: sub.id,
+                      child: Text(
+                        macroName.isEmpty
+                            ? sub.name
+                            : '$macroName › ${sub.name}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _subcategoryId = v);
+                  },
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  key: const ValueKey<String>('concept_dialog_name'),
+                  controller: _nameController,
+                  autofocus: true,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Nombre del concepto',
+                    hintText: 'Ej. Alquiler, Gas, Internet, Bonificación',
+                    border: OutlineInputBorder(),
+                  ),
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? 'Ingresa un nombre'
+                      : null,
+                ),
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Definir presupuesto'),
+                  subtitle: const Text(
+                    'Resalta en ámbar cuando se supera el límite',
+                  ),
+                  value: _hasBudget,
+                  onChanged: (v) => setState(() => _hasBudget = v),
+                ),
+                if (_hasBudget) ...<Widget>[
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    key: const ValueKey<String>('concept_dialog_budget'),
+                    controller: _budgetController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Monto de presupuesto (COP)',
+                      prefixText: r'$ ',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (value) {
+                      if (!_hasBudget) return null;
+                      final parsed = Money.tryParsePesosToCents(value ?? '');
+                      if (parsed == null || parsed <= 0) {
+                        return 'Ingresa un monto válido mayor que 0';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  SegmentedButton<BudgetPeriod>(
+                    segments: const <ButtonSegment<BudgetPeriod>>[
+                      ButtonSegment(
+                        value: BudgetPeriod.weekly,
+                        label: Text('Semanal'),
+                      ),
+                      ButtonSegment(
+                        value: BudgetPeriod.monthly,
+                        label: Text('Mensual'),
+                      ),
+                    ],
+                    selected: <BudgetPeriod>{_budgetPeriod},
+                    onSelectionChanged: (sel) =>
+                        setState(() => _budgetPeriod = sel.first),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          key: const ValueKey<String>('concept_dialog_confirm'),
+          onPressed: _submit,
+          child: Text(isNew ? 'Crear' : 'Guardar'),
+        ),
+      ],
+    );
+  }
+}

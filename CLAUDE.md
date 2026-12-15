@@ -1,0 +1,71 @@
+# AppFlujocaja — Guía de Arquitectura y Estado del Proyecto
+
+Aplicación multiplataforma en **Flutter** (*mobile-first*, con soporte para Web y Escritorio) para gestionar un **flujo de caja personal proyectado con corte semanal estricto de lunes a domingo**.
+
+---
+
+## Decisiones cerradas (NO cambiar sin consultar al usuario)
+
+- **Gestión de estado:** `flutter_riverpod` (`Notifier` / `AsyncNotifier`), **sin generación de código** (prohibido `riverpod_generator`, `freezed` y `build_runner`).
+- **Persistencia:** Capa abstracta `CashFlowRepository`.
+  - Fase 1: `InMemoryCashFlowRepository` inicializado con `MockSeedService`.
+  - Fase 2: `HiveCashFlowRepository` con `hive_ce`.
+  - Futuro: migrable a Supabase sin tocar UI ni providers.
+- **Tabla matriz:** `two_dimensional_scrollables` (`TableView`) para scroll bidireccional con columna y filas fijas (no sincronizar scroll manualmente).
+- **Dinero:** Todos los montos se almacenan como enteros en centavos (`int`), siempre positivos (el signo depende del tipo). Moneda y locale: **`COP` / `es_CO`**.
+- **Fechas sin hora:** Toda fecha de negocio es solo fecha (año, mes, día), sin hora ni zona horaria. Para sumar o restar días usar **siempre** aritmética de calendario `DateTime(y, m, d + n)`. **Nunca** `Duration(days: n)` (evita bugs de DST).
+- **Ciclo semanal:** Estricto de lunes a domingo (`lunes = DateTime(d.year, d.month, d.day - (d.weekday - 1))`, `domingo = DateTime(lunes.year, lunes.month, lunes.day + 6)`).
+- **"Mes de la matriz":** Agrupa las semanas cuyo **lunes** cae en ese mes (4 o 5 semanas). La columna `Total Mes` y los presupuestos mensuales usan esta definición.
+- **Cuentas y Tarjeta de Crédito:** La Tarjeta de Crédito es una cuenta con saldo propio (deuda en negativo). Pagarla es una `transfer`. El saldo global es la suma de los saldos de todas las cuentas.
+- **Transferencias:** Tienen cuenta origen y destino, sin categoría. No suman a Total Ingresos ni a Total Gastos y no alteran el saldo global. Se muestran en sección informativa aparte.
+- **Recurrencias:** Generadas al vuelo por `RecurrenceEngine` para el rango consultado (sin persistir instancias). Ediciones/eliminaciones puntuales y marcar como Realizado guardan `RecurrenceException` por fecha original.
+- **Estados (`projected` / `actual`):** Marcar como Realizado modifica el mismo registro (o crea excepción `modified` con estado `actual` si proviene de una recurrencia), sin duplicar registros.
+- **Jerarquía de clasificación (3 niveles bajo Ingresos / Gastos):** `Macro-categoría → Subcategoría → Concepto`. Los movimientos (`income` / `expense`) y presupuestos opcionales se asocian al **Concepto**, con subtotales colapsables automáticos en Subcategoría y Macro-categoría.
+- **Seguimiento:** Este archivo (`CLAUDE.md`) mantiene el plan y estado de las fases.
+
+---
+
+## Arquitectura y estructura de carpetas (`lib/`)
+
+- `core/utils/week_calculator.dart`: aritmética de fechas sin hora, lunes-domingo y semanas por "mes de la matriz".
+- `core/utils/money.dart`: conversión y formato de centavos en `COP` (`es_CO`).
+- `models/`: modelos inmutables con `toJson` / `fromJson` manuales:
+  - `account_model.dart`
+  - `macro_category_model.dart`
+  - `subcategory_model.dart`
+  - `concept_model.dart`
+  - `transaction_model.dart`
+  - `recurring_rule_model.dart`
+  - `recurrence_exception_model.dart`
+  - `app_settings_model.dart` (fecha de inicio normalizada a lunes y umbral mínimo de alerta)
+- `repositories/`: interfaz `CashFlowRepository` e implementaciones (`InMemoryCashFlowRepository`, y en Fase 2 `HiveCashFlowRepository`).
+- `services/`:
+  - `mock_seed_service.dart`
+  - `recurrence_engine.dart`
+  - `balance_calculator.dart` (función pura de cálculo y arrastre continuo de saldos)
+  - `backup_service.dart` (Fase 5)
+- `providers/`: estado de la aplicación con `flutter_riverpod` (`Notifier` / `AsyncNotifier`).
+- `ui/screens/`: `cashflow_matrix_screen.dart` (Fase 1), `settings_screen.dart` (Fase 2), `categories_screen.dart` (Fase 3), `dashboard_screen.dart` (Fase 4).
+- `ui/widgets/`: tabla matriz (`TableView`), modal/dialog de detalle de celda y formulario de registro rápido.
+
+---
+
+## Reglas de negocio resumidas
+
+1. **Fecha de inicio:** Configurable, normalizada a su lunes. Los saldos iniciales de cada cuenta corresponden al inicio de esa semana. No se admiten movimientos anteriores a esa semana.
+2. **Arrastre continuo (rollover):** `Saldo Final(N) = Saldo Inicial(N) + Ingresos(N) − Gastos(N)`. `Saldo Inicial(N+1) = Saldo Final(N)` sin cortes entre meses ni años.
+3. **Tipos de movimiento:** `income` y `expense` deducen su tipo de la Macro-categoría raíz de su Concepto (`Macro-categoría → Subcategoría → Concepto`). `transfer` solo requiere cuentas origen/destino distintas.
+4. **Recurrencias:** `Única`, `Semanal`, `Quincenal` (cada 14 días), `Mensual` (día fijo; si no existe en el mes, último día del mes) y `Cada X días`. Con fin opcional por fecha o cantidad de repeticiones.
+5. **Alertas:** Saldo Final por debajo del umbral mínimo configurable (default `0`) en rojo suave; subcategorías sobre presupuesto en ámbar (Fase 4); proyectados con fecha anterior a hoy señalados como pendientes de confirmar.
+
+---
+
+## Plan de ejecución por fases
+
+| Fase | Alcance | Estado |
+| --- | --- | --- |
+| **Fase 1** | Proyecto base, modelos, `WeekCalculator`, `RecurrenceEngine`, cálculo de saldos, `MockSeedService`, tabla matriz funcional con modal de detalle (solo lectura y `+ Agregar aquí` en memoria) y pruebas unitarias. | **Completada** |
+| **Fase 2** | Persistencia con `hive_ce` (`HiveCashFlowRepository`) y pantalla de configuración (fecha de inicio, saldos iniciales por cuenta, umbral de alerta). | **Completada** |
+| **Fase 3** | CRUD completo de jerarquía (`Macro-categorías → Subcategorías → Conceptos`), marcar como Realizado, edición y eliminación de movimientos, y edición/eliminación de recurrencias ("solo esta" / "esta y las siguientes"). | **Completada** |
+| **Fase 4** | Dashboard con gráficos (`fl_chart`), alertas de presupuesto y proyectados vencidos. | **Completada** |
+| **Fase 5** | Exportar e importar respaldo completo en JSON con `schemaVersion` y confirmación previa. | **Completada** |
