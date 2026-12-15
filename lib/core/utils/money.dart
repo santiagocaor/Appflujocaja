@@ -1,30 +1,31 @@
 import 'package:intl/intl.dart';
 
-/// Utilidades de dinero para pesos colombianos (COP / es_CO).
+/// Utilidades de dinero para dólares canadienses (CAD / en_CA).
 ///
 /// Todos los montos se almacenan internamente como enteros en centavos (`int`).
-/// 1 COP = 100 centavos. Nunca se usa `double` para almacenar o acumular dinero.
+/// 1 CAD = 100 centavos. Nunca se usa `double` para almacenar o acumular dinero.
 class Money {
   const Money._();
 
-  static const String currencyCode = 'COP';
-  static const String locale = 'es_CO';
+  static const String currencyCode = 'CAD';
+  static const String currencySymbol = r'CA$';
+  static const String locale = 'en_CA';
 
-  static final NumberFormat _wholeCopFormat = NumberFormat('#,##0', locale);
+  static final NumberFormat _wholeCadFormat = NumberFormat('#,##0', locale);
 
-  static final NumberFormat _decimalCopFormat = NumberFormat(
+  static final NumberFormat _decimalCadFormat = NumberFormat(
     '#,##0.00',
     locale,
   );
 
-  /// Convierte pesos (ej. `1500000` o `2500.50`) a centavos enteros.
-  static int fromPesos(num pesos) => (pesos * 100).round();
+  /// Convierte dólares canadienses (ej. `1850` o `125.50`) a centavos enteros.
+  static int fromDollars(num dollars) => (dollars * 100).round();
 
-  /// Formatea un monto en centavos a moneda COP (`es_CO`).
+  /// Formatea un monto en centavos a dólares canadienses (`CAD` / `en_CA`).
   ///
   /// Si no tiene fracción de centavos (`cents % 100 == 0`), muestra formato
-  /// entero limpio típico de COP (ej. `$ 1.500.000`). Si tiene centavos, muestra
-  /// 2 decimales (ej. `$ 1.500.000,50`).
+  /// entero limpio (ej. `CA$1,850`). Si tiene centavos, muestra 2 decimales
+  /// (ej. `CA$1,850.50`).
   static String format(
     int cents, {
     bool showPlusSign = false,
@@ -39,10 +40,10 @@ class Money {
     final hasFraction = absCents % 100 != 0;
 
     final formattedNumber = hasFraction
-        ? _decimalCopFormat.format(absCents / 100.0)
-        : _wholeCopFormat.format(absCents ~/ 100);
+        ? _decimalCadFormat.format(absCents / 100.0)
+        : _wholeCadFormat.format(absCents ~/ 100);
 
-    final withSymbol = '\$ $formattedNumber';
+    final withSymbol = '$currencySymbol$formattedNumber';
 
     if (isNegative) {
       return '-$withSymbol';
@@ -54,101 +55,122 @@ class Money {
   }
 
   /// Formatea un monto en centavos sin símbolo de moneda, ideal para
-  /// prellenar campos de texto editables (ej. `1.500.000`, `-450.000`, `1.250,50`).
+  /// prellenar campos de texto editables (ej. `1,850`, `-950`, `1,250.50`).
   static String formatForInput(int cents) {
     final isNegative = cents < 0;
     final absCents = cents.abs();
     final hasFraction = absCents % 100 != 0;
 
     final formattedNumber = hasFraction
-        ? _decimalCopFormat.format(absCents / 100.0)
-        : _wholeCopFormat.format(absCents ~/ 100);
+        ? _decimalCadFormat.format(absCents / 100.0)
+        : _wholeCadFormat.format(absCents ~/ 100);
 
     return isNegative ? '-$formattedNumber' : formattedNumber;
   }
 
-  /// Formato compacto en COP ideal para ejes de gráficos (ej. `$2,4M`, `$450k`, `-$850k`).
+  /// Formato compacto en CAD ideal para ejes de gráficos (ej. `CA$2.4M`, `CA$4.2k`, `-CA$950`).
   static String formatCompact(int cents) {
-    if (cents == 0) return r'$0';
+    if (cents == 0) return '${currencySymbol}0';
     final isNegative = cents < 0;
-    final absPesos = cents.abs() / 100.0;
-    final prefix = isNegative ? r'-$' : r'$';
+    final absDollars = cents.abs() / 100.0;
+    final prefix = isNegative ? '-$currencySymbol' : currencySymbol;
 
-    if (absPesos >= 1000000) {
-      final millions = absPesos / 1000000.0;
+    if (absDollars >= 1000000) {
+      final millions = absDollars / 1000000.0;
       final str = millions == millions.roundToDouble()
           ? millions.toStringAsFixed(0)
-          : millions.toStringAsFixed(1).replaceAll('.', ',');
+          : millions.toStringAsFixed(1);
       return '$prefix${str}M';
     }
-    if (absPesos >= 1000) {
-      final thousands = absPesos / 1000.0;
+    if (absDollars >= 1000) {
+      final thousands = absDollars / 1000.0;
       final str = thousands == thousands.roundToDouble()
           ? thousands.toStringAsFixed(0)
-          : thousands.toStringAsFixed(0);
+          : thousands.toStringAsFixed(1);
       return '$prefix${str}k';
     }
-    return '$prefix${absPesos.round()}';
+    return '$prefix${absDollars.round()}';
   }
 
-  /// Parsea una entrada del usuario en pesos COP a centavos enteros.
+  /// Parsea una entrada del usuario en dólares canadienses (CAD) a centavos enteros.
   ///
-  /// Acepta formatos como:
-  /// - `150000` -> 15000000 centavos
-  /// - `1.500.000` -> 150000000 centavos
-  /// - `1.500.000,50` -> 150000050 centavos
-  /// - `1500.50` -> 150050 centavos
+  /// Acepta formatos canadienses e hispanos comunes:
+  /// - `1500` -> 150000 centavos
+  /// - `1,500` -> 150000 centavos
+  /// - `1,500.50` / `1500.50` / `CA$1,500.50` -> 150050 centavos
+  /// - `1500,50` / `1.500,50` -> 150050 centavos
+  /// - `-950.25` -> -95025 centavos
   ///
   /// Devuelve `null` si el texto no es un número válido.
-  static int? tryParsePesosToCents(String rawInput) {
+  static int? tryParseToCents(String rawInput) {
     final trimmed = rawInput
-        .replaceAll(r'$', '')
-        .replaceAll('COP', '')
+        .replaceAll(RegExp(r'CA\$|CAD|\$', caseSensitive: false), '')
         .replaceAll(' ', '')
         .trim();
     if (trimmed.isEmpty) return null;
 
-    // Caso formato es_CO con coma decimal: ej. 1.500.000,50 o 2500,5
-    if (trimmed.contains(',')) {
-      final parts = trimmed.split(',');
-      if (parts.length != 2) return null;
-      final integerPart = parts[0].replaceAll('.', '');
-      final decimalPart = parts[1];
-      if (!RegExp(r'^-?\d+$').hasMatch(integerPart)) return null;
-      if (!RegExp(r'^\d{1,2}$').hasMatch(decimalPart)) return null;
+    final hasDot = trimmed.contains('.');
+    final hasComma = trimmed.contains(',');
 
-      final isNegative = integerPart.startsWith('-');
-      final absPesos = int.parse(integerPart).abs();
-      final centsFraction = int.parse(decimalPart.padRight(2, '0'));
-      final total = absPesos * 100 + centsFraction;
-      return isNegative ? -total : total;
+    // Ambos separadores presentes: el último define el separador decimal.
+    if (hasDot && hasComma) {
+      final lastDot = trimmed.lastIndexOf('.');
+      final lastComma = trimmed.lastIndexOf(',');
+      if (lastDot > lastComma) {
+        // Formato canadiense: 1,500.50
+        return _parseWithDecimalSeparator(trimmed, decimalSep: '.', groupSep: ',');
+      }
+      // Formato europeo/latam: 1.500,50
+      return _parseWithDecimalSeparator(trimmed, decimalSep: ',', groupSep: '.');
     }
 
-    // Sin coma: puede tener puntos como separadores de miles (1.500.000) o
-    // un único punto decimal con 1-2 dígitos (1500.50).
-    if (trimmed.contains('.')) {
-      final dotParts = trimmed.split('.');
+    if (hasDot) {
+      final parts = trimmed.split('.');
       final looksLikeThousands =
-          dotParts.length > 2 ||
-          (dotParts.length == 2 && dotParts[1].length == 3);
+          parts.length > 2 || (parts.length == 2 && parts[1].length == 3);
       if (looksLikeThousands) {
         final digitsOnly = trimmed.replaceAll('.', '');
         final parsed = int.tryParse(digitsOnly);
         return parsed == null ? null : parsed * 100;
       }
-      if (dotParts.length == 2 &&
-          RegExp(r'^-?\d+$').hasMatch(dotParts[0]) &&
-          RegExp(r'^\d{1,2}$').hasMatch(dotParts[1])) {
-        final isNegative = dotParts[0].startsWith('-');
-        final absPesos = int.parse(dotParts[0]).abs();
-        final centsFraction = int.parse(dotParts[1].padRight(2, '0'));
-        final total = absPesos * 100 + centsFraction;
-        return isNegative ? -total : total;
+      return _parseWithDecimalSeparator(trimmed, decimalSep: '.', groupSep: '');
+    }
+
+    if (hasComma) {
+      final parts = trimmed.split(',');
+      final looksLikeThousands =
+          parts.length > 2 || (parts.length == 2 && parts[1].length == 3);
+      if (looksLikeThousands) {
+        final digitsOnly = trimmed.replaceAll(',', '');
+        final parsed = int.tryParse(digitsOnly);
+        return parsed == null ? null : parsed * 100;
       }
-      return null;
+      return _parseWithDecimalSeparator(trimmed, decimalSep: ',', groupSep: '');
     }
 
     final parsed = int.tryParse(trimmed);
     return parsed == null ? null : parsed * 100;
+  }
+
+  static int? _parseWithDecimalSeparator(
+    String input, {
+    required String decimalSep,
+    required String groupSep,
+  }) {
+    final parts = input.split(decimalSep);
+    if (parts.length != 2) return null;
+    final integerPart = groupSep.isEmpty
+        ? parts[0]
+        : parts[0].replaceAll(groupSep, '');
+    final decimalPart = parts[1];
+
+    if (!RegExp(r'^-?\d+$').hasMatch(integerPart)) return null;
+    if (!RegExp(r'^\d{1,2}$').hasMatch(decimalPart)) return null;
+
+    final isNegative = integerPart.startsWith('-');
+    final absUnits = int.parse(integerPart).abs();
+    final centsFraction = int.parse(decimalPart.padRight(2, '0'));
+    final total = absUnits * 100 + centsFraction;
+    return isNegative ? -total : total;
   }
 }

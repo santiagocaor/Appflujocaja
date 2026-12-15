@@ -101,7 +101,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       total += archived.initialBalanceCents;
     }
     for (final draft in _accountDrafts) {
-      final parsed = Money.tryParsePesosToCents(draft.balanceController.text);
+      final parsed = Money.tryParseToCents(draft.balanceController.text);
       if (parsed != null) {
         total += parsed;
       }
@@ -169,14 +169,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final startDate = _selectedStartDate;
     if (startDate == null) return;
 
-    final thresholdCents = Money.tryParsePesosToCents(
+    final thresholdCents = Money.tryParseToCents(
       _thresholdController.text,
     );
     if (thresholdCents == null) return;
 
     final updatedAccounts = <AccountModel>[];
     for (final draft in _accountDrafts) {
-      final cents = Money.tryParsePesosToCents(draft.balanceController.text);
+      final cents = Money.tryParseToCents(draft.balanceController.text);
       if (cents == null) return;
       updatedAccounts.add(
         AccountModel(
@@ -617,16 +617,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 decimal: true,
               ),
               decoration: const InputDecoration(
-                labelText: 'Umbral mínimo (COP)',
-                prefixText: r'$ ',
+                labelText: 'Umbral mínimo (CAD)',
+                prefixText: r'CA$ ',
                 hintText: '0',
                 helperText: 'Por defecto 0 (alerta solo con saldo negativo)',
                 border: OutlineInputBorder(),
               ),
               validator: (value) {
-                final parsed = Money.tryParsePesosToCents(value ?? '');
+                final parsed = Money.tryParseToCents(value ?? '');
                 if (parsed == null) {
-                  return 'Ingresa un monto numérico válido en COP';
+                  return 'Ingresa un monto numérico válido en CAD';
                 }
                 return null;
               },
@@ -688,7 +688,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             const SizedBox(height: 6),
             Text(
               'El saldo global inicial es la suma de todas las cuentas. '
-              'Para Tarjeta de Crédito registra la deuda en negativo (ej. -450.000).',
+              'Para Tarjeta de Crédito registra la deuda en negativo (ej. -950).',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -792,16 +792,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              labelText: 'Saldo inicial (COP)',
-              prefixText: r'$ ',
+              labelText: 'Saldo inicial (CAD)',
+              prefixText: r'CA$ ',
               isDense: true,
               border: const OutlineInputBorder(),
               helperText: isCreditCard
-                  ? 'Usa valor negativo para deuda inicial (ej. -450.000)'
+                  ? 'Usa valor negativo para deuda inicial (ej. -950.00)'
                   : null,
             ),
             validator: (value) {
-              final parsed = Money.tryParsePesosToCents(value ?? '');
+              final parsed = Money.tryParseToCents(value ?? '');
               if (parsed == null) {
                 return 'Ingresa un saldo numérico válido';
               }
@@ -996,7 +996,7 @@ class _AccountEditorDialogState extends State<_AccountEditorDialog> {
   void _submit() {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final balanceCents = widget.showBalanceField
-        ? (Money.tryParsePesosToCents(_balanceController.text) ?? 0)
+        ? (Money.tryParseToCents(_balanceController.text) ?? 0)
         : null;
     Navigator.of(context).pop(
       _AccountDialogResult(
@@ -1077,15 +1077,15 @@ class _AccountEditorDialogState extends State<_AccountEditorDialog> {
                     decimal: true,
                   ),
                   decoration: InputDecoration(
-                    labelText: 'Saldo inicial (COP)',
-                    prefixText: r'$ ',
+                    labelText: 'Saldo inicial (CAD)',
+                    prefixText: r'CA$ ',
                     border: const OutlineInputBorder(),
                     helperText: _selectedType == AccountType.creditCard
-                        ? 'Para deuda usa negativo (ej. -350.000)'
+                        ? 'Para deuda usa negativo (ej. -950.00)'
                         : 'Saldo al inicio de la semana de arranque',
                   ),
                   validator: (value) {
-                    final parsed = Money.tryParsePesosToCents(value ?? '');
+                    final parsed = Money.tryParseToCents(value ?? '');
                     if (parsed == null) {
                       return 'Ingresa un valor numérico válido';
                     }

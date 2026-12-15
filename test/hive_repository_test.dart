@@ -58,13 +58,13 @@ void main() {
         // Modificamos configuración (miércoles -> debe normalizar a lunes) y cuenta
         final updatedSettings = AppSettingsModel(
           startDate: DateTime(2026, 11, 25), // Miércoles -> Lunes 23 Nov 2026
-          lowBalanceThresholdCents: Money.fromPesos(250000),
+          lowBalanceThresholdCents: Money.fromDollars(250000),
         );
         expect(updatedSettings.startDate, DateTime(2026, 11, 23));
 
         final updatedBank = initialSnapshot.accounts
             .firstWhere((a) => a.id == MockSeedService.accBankId)
-            .copyWith(initialBalanceCents: Money.fromPesos(4200000));
+            .copyWith(initialBalanceCents: Money.fromDollars(4200000));
 
         await repo1.saveSettings(updatedSettings);
         await repo1.saveAccount(updatedBank);
@@ -83,7 +83,7 @@ void main() {
           reloaded.accounts
               .firstWhere((a) => a.id == MockSeedService.accBankId)
               .initialBalanceCents,
-          Money.fromPesos(4200000),
+          Money.fromDollars(4200000),
         );
         await repo2.close();
       },
@@ -217,7 +217,7 @@ void main() {
         final replaced = CashFlowSnapshot(
           settings: AppSettingsModel(
             startDate: DateTime(2027, 1, 4),
-            lowBalanceThresholdCents: Money.fromPesos(100000),
+            lowBalanceThresholdCents: Money.fromDollars(100000),
           ),
           accounts: const <AccountModel>[accountA],
           macroCategories: const <MacroCategoryModel>[],
@@ -244,7 +244,7 @@ void main() {
         );
         expect(
           snapAfterReplace.settings.lowBalanceThresholdCents,
-          Money.fromPesos(100000),
+          Money.fromDollars(100000),
         );
         expect(snapAfterReplace.accounts, <AccountModel>[accountA]);
         expect(snapAfterReplace.transactions, isEmpty);
@@ -331,8 +331,8 @@ void main() {
     );
   });
 
-  group('Money.formatForInput round-trip', () {
-    test('formatea y vuelve a parsear enteros, negativos, cero y centavos', () {
+  group('Money CAD formato y parseo', () {
+    test('formatForInput round-trip y parseo de formatos CAD (coma miles, punto decimal)', () {
       const samples = <int>[
         0,
         50,
@@ -345,11 +345,21 @@ void main() {
       for (final cents in samples) {
         final formatted = Money.formatForInput(cents);
         expect(
-          Money.tryParsePesosToCents(formatted),
+          Money.tryParseToCents(formatted),
           cents,
           reason: 'Falló round-trip para $cents ("$formatted")',
         );
       }
+
+      expect(Money.format(185000), r'CA$1,850');
+      expect(Money.format(185050), r'CA$1,850.50');
+      expect(Money.format(-95025), r'-CA$950.25');
+      expect(Money.tryParseToCents('1,500'), 150000);
+      expect(Money.tryParseToCents('1,500.50'), 150050);
+      expect(Money.tryParseToCents(r'CA$ 1,850.25'), 185025);
+      expect(Money.tryParseToCents('-950.75'), -95075);
+      expect(Money.tryParseToCents('1500,50'), 150050);
+      expect(Money.tryParseToCents('1.500,50'), 150050);
     });
   });
 }

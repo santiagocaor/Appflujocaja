@@ -49,38 +49,38 @@ void main() {
       expect(find.text('Tarjeta de Crédito'), findsOneWidget);
       expect(find.text('Efectivo'), findsOneWidget);
 
-      // Cambiar umbral mínimo de alerta a $ 500.000
+      // Cambiar umbral mínimo de alerta a CA$500
       final thresholdField = find.byKey(
         const ValueKey<String>('settings_threshold_field'),
       );
-      await tester.enterText(thresholdField, '500000');
+      await tester.enterText(thresholdField, '500');
 
-      // Cambiar saldo inicial de Banco Principal a $ 5.000.000
+      // Cambiar saldo inicial de Banco Principal a CA$5,000
       final bankField = find.byKey(
         const ValueKey<String>('account_balance_${MockSeedService.accBankId}'),
       );
       await tester.ensureVisible(bankField);
-      await tester.enterText(bankField, '5000000');
+      await tester.enterText(bankField, '5,000');
 
-      // Cambiar deuda de Tarjeta de Crédito a -$ 600.000
+      // Cambiar deuda de Tarjeta de Crédito a -CA$600
       final cardField = find.byKey(
         const ValueKey<String>('account_balance_${MockSeedService.accCardId}'),
       );
       await tester.ensureVisible(cardField);
-      await tester.enterText(cardField, '-600000');
+      await tester.enterText(cardField, '-600');
       await tester.pumpAndSettle();
 
       // Verificar vista previa viva del saldo global inicial:
-      // 5.000.000 - 600.000 + 250.000 (Efectivo seed) = 4.650.000
+      // 5,000 - 600 + 300 (Efectivo seed) = 4,700
       final globalPreview = find.byKey(
         const ValueKey<String>('settings_global_balance_preview'),
       );
       expect(
         tester.widget<Text>(globalPreview).data,
-        Money.format(Money.fromPesos(4650000)),
+        Money.format(Money.fromDollars(4700)),
       );
 
-      // Agregar nueva cuenta "Nequi" con $ 250.000
+      // Agregar nueva cuenta "Ahorros CAD" con CA$250
       final addAccountButton = find.byKey(
         const ValueKey<String>('settings_add_account_button'),
       );
@@ -90,21 +90,21 @@ void main() {
 
       await tester.enterText(
         find.byKey(const ValueKey<String>('account_dialog_name')),
-        'Nequi',
+        'Ahorros CAD',
       );
       await tester.enterText(
         find.byKey(const ValueKey<String>('account_dialog_balance')),
-        '250000',
+        '250',
       );
       await tester.tap(
         find.byKey(const ValueKey<String>('account_dialog_confirm')),
       );
       await tester.pumpAndSettle();
 
-      // Ahora saldo global inicial debe ser $ 4.900.000
+      // Ahora saldo global inicial debe ser CA$4,950
       expect(
         tester.widget<Text>(globalPreview).data,
-        Money.format(Money.fromPesos(4900000)),
+        Money.format(Money.fromDollars(4950)),
       );
 
       // Guardar cambios y regresar a la matriz
@@ -115,25 +115,25 @@ void main() {
 
       // Verificar que el repositorio persistió la configuración y las 4 cuentas
       final saved = await repo.loadSnapshot();
-      expect(saved.settings.lowBalanceThresholdCents, Money.fromPesos(500000));
+      expect(saved.settings.lowBalanceThresholdCents, Money.fromDollars(500));
       expect(saved.accounts.length, 4);
       expect(
         saved.accounts
             .firstWhere((a) => a.id == MockSeedService.accBankId)
             .initialBalanceCents,
-        Money.fromPesos(5000000),
+        Money.fromDollars(5000),
       );
       expect(
         saved.accounts
             .firstWhere((a) => a.id == MockSeedService.accCardId)
             .initialBalanceCents,
-        Money.fromPesos(-600000),
+        Money.fromDollars(-600),
       );
       expect(
         saved.accounts.any(
           (a) =>
-              a.name == 'Nequi' &&
-              a.initialBalanceCents == Money.fromPesos(250000),
+              a.name == 'Ahorros CAD' &&
+              a.initialBalanceCents == Money.fromDollars(250),
         ),
         isTrue,
       );

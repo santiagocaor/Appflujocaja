@@ -15,7 +15,7 @@ void main() {
         type: TransactionType.expense,
         startDate: DateTime(2026, 12, 7),
         frequency: RecurrenceFrequency.weekly,
-        amountCents: Money.fromPesos(100000),
+        amountCents: Money.fromDollars(100000),
         description: 'Supermercado',
         accountId: 'acc_1',
         conceptId: 'sub_1',
@@ -43,7 +43,7 @@ void main() {
         type: TransactionType.income,
         startDate: DateTime(2026, 11, 2),
         frequency: RecurrenceFrequency.biweekly,
-        amountCents: Money.fromPesos(2000000),
+        amountCents: Money.fromDollars(2000000),
         description: 'Salario',
         accountId: 'acc_1',
         conceptId: 'sub_salary',
@@ -71,7 +71,7 @@ void main() {
         startDate: DateTime(2026, 1, 31),
         frequency: RecurrenceFrequency.monthly,
         dayOfMonth: 31,
-        amountCents: Money.fromPesos(500000),
+        amountCents: Money.fromDollars(500000),
         description: 'Cuota mensual',
         accountId: 'acc_1',
         conceptId: 'sub_1',
@@ -118,7 +118,7 @@ void main() {
         endDate: DateTime(2026, 12, 25),
         frequency: RecurrenceFrequency.everyXDays,
         intervalDays: 10,
-        amountCents: Money.fromPesos(50000),
+        amountCents: Money.fromDollars(50000),
         description: 'Recarga cada 10 días',
         accountId: 'acc_1',
         conceptId: 'sub_1',
@@ -160,7 +160,7 @@ void main() {
         type: TransactionType.expense,
         startDate: DateTime(2026, 12, 7),
         frequency: RecurrenceFrequency.weekly,
-        amountCents: Money.fromPesos(200000),
+        amountCents: Money.fromDollars(200000),
         description: 'Mercado',
         accountId: 'acc_1',
         conceptId: 'sub_1',
@@ -179,7 +179,7 @@ void main() {
           originalDate: DateTime(2026, 12, 21),
           exceptionType: RecurrenceExceptionType.modified,
           overrideDate: DateTime(2026, 12, 22),
-          overrideAmountCents: Money.fromPesos(275000),
+          overrideAmountCents: Money.fromDollars(275000),
           overrideDescription: 'Mercado navideño',
           overrideStatus: TransactionStatus.actual,
         ),
@@ -195,17 +195,17 @@ void main() {
       // 14 Dic eliminada -> quedan 3 instancias: 7 Dic, 22 Dic (modificada) y 28 Dic
       expect(result.length, 3);
       expect(result[0].date, DateTime(2026, 12, 7));
-      expect(result[0].amountCents, Money.fromPesos(200000));
+      expect(result[0].amountCents, Money.fromDollars(200000));
       expect(result[0].status, TransactionStatus.projected);
 
       expect(result[1].date, DateTime(2026, 12, 22));
       expect(result[1].originalOccurrenceDate, DateTime(2026, 12, 21));
-      expect(result[1].amountCents, Money.fromPesos(275000));
+      expect(result[1].amountCents, Money.fromDollars(275000));
       expect(result[1].description, 'Mercado navideño');
       expect(result[1].status, TransactionStatus.actual);
 
       expect(result[2].date, DateTime(2026, 12, 28));
-      expect(result[2].amountCents, Money.fromPesos(200000));
+      expect(result[2].amountCents, Money.fromDollars(200000));
       expect(result[2].status, TransactionStatus.projected);
     });
   });

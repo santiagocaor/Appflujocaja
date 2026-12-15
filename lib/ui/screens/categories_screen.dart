@@ -1300,7 +1300,7 @@ class _ConceptEditorDialogState extends State<_ConceptEditorDialog> {
     int? budgetCents;
     BudgetPeriod? budgetPeriod;
     if (_hasBudget) {
-      budgetCents = Money.tryParsePesosToCents(_budgetController.text);
+      budgetCents = Money.tryParseToCents(_budgetController.text);
       budgetPeriod = _budgetPeriod;
     }
     Navigator.of(context).pop(
@@ -1385,13 +1385,13 @@ class _ConceptEditorDialogState extends State<_ConceptEditorDialog> {
                       decimal: true,
                     ),
                     decoration: const InputDecoration(
-                      labelText: 'Monto de presupuesto (COP)',
-                      prefixText: r'$ ',
+                      labelText: 'Monto de presupuesto (CAD)',
+                      prefixText: r'CA$ ',
                       border: OutlineInputBorder(),
                     ),
                     validator: (value) {
                       if (!_hasBudget) return null;
-                      final parsed = Money.tryParsePesosToCents(value ?? '');
+                      final parsed = Money.tryParseToCents(value ?? '');
                       if (parsed == null || parsed <= 0) {
                         return 'Ingresa un monto válido mayor que 0';
                       }

@@ -103,7 +103,7 @@ void main() {
         );
         expect(createdSub.macroCategoryId, createdMacro.id);
 
-        // 3. Crear Concepto "CDT Mensual" con presupuesto mensual de $ 300.000
+        // 3. Crear Concepto "CDT Mensual" con presupuesto mensual de CA$300
         final addConceptBtn = find.byKey(
           ValueKey<String>('add_concept_${createdSub.id}'),
         );
@@ -123,7 +123,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.enterText(
           find.byKey(const ValueKey<String>('concept_dialog_budget')),
-          '300000',
+          '300',
         );
         await tester.tap(
           find.byKey(const ValueKey<String>('concept_dialog_confirm')),
@@ -135,7 +135,7 @@ void main() {
           (c) => c.name == 'CDT Mensual',
         );
         expect(createdConcept.subcategoryId, createdSub.id);
-        expect(createdConcept.budgetCents, Money.fromPesos(300000));
+        expect(createdConcept.budgetCents, Money.fromDollars(300));
         expect(createdConcept.budgetPeriod, BudgetPeriod.monthly);
 
         // 4. Archivar un concepto con movimientos ("Alquiler") preserva historial
@@ -228,7 +228,7 @@ void main() {
           isTrue,
         );
 
-        // 2. Editar "Solo esta" -> cambiar monto a $ 310.000
+        // 2. Editar "Solo esta" -> cambiar monto a CA$310
         await tester.tap(find.byKey(const ValueKey<String>('tx_edit_$txIdDec19')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey<String>('edit_scope_single')));
@@ -236,18 +236,18 @@ void main() {
 
         await tester.enterText(
           find.byKey(const ValueKey<String>('tx_form_amount')),
-          '310000',
+          '310',
         );
         await tester.tap(find.byKey(const ValueKey<String>('tx_form_submit')));
         await tester.pumpAndSettle();
 
-        expect(find.text(Money.format(Money.fromPesos(310000))), findsWidgets);
+        expect(find.text(Money.format(Money.fromDollars(310))), findsWidgets);
 
         // Cerrar modal de 14-20 Dic
         await tester.tap(find.byTooltip('Cerrar'));
         await tester.pumpAndSettle();
 
-        // 3. Abrir semana siguiente (21-27 Dic, ocurrencia 2026-12-26) -> sigue en $ 260.000
+        // 3. Abrir semana siguiente (21-27 Dic, ocurrencia 2026-12-26) -> sigue en CA$210
         final cellDec21 = find.byKey(
           const ValueKey<String>(
             'cell_${MockSeedService.conceptGroceriesId}_2026-12-21',
@@ -255,9 +255,9 @@ void main() {
         );
         await tester.tap(cellDec21);
         await tester.pumpAndSettle();
-        expect(find.text(Money.format(Money.fromPesos(260000))), findsWidgets);
+        expect(find.text(Money.format(Money.fromDollars(210))), findsWidgets);
 
-        // Editar "Esta y las siguientes" -> cambiar monto a $ 290.000
+        // Editar "Esta y las siguientes" -> cambiar monto a CA$290
         const txIdDec26 = 'rec_rule_groceries_2026-12-26';
         await tester.tap(find.byKey(const ValueKey<String>('tx_edit_$txIdDec26')));
         await tester.pumpAndSettle();
@@ -268,13 +268,13 @@ void main() {
 
         await tester.enterText(
           find.byKey(const ValueKey<String>('tx_form_amount')),
-          '290000',
+          '290',
         );
         await tester.tap(find.byKey(const ValueKey<String>('tx_form_submit')));
         await tester.pumpAndSettle();
 
         // Verifica que la serie se dividió: la regla vieja termina el 2026-12-25
-        // y la nueva regla aplica $ 290.000 desde el 2026-12-26 en adelante.
+        // y la nueva regla aplica CA$290 desde el 2026-12-26 en adelante.
         snap = await repo.loadSnapshot();
         final oldRule = snap.recurringRules.firstWhere(
           (r) => r.id == 'rule_groceries',
@@ -286,7 +286,7 @@ void main() {
               r.id != 'rule_groceries' &&
               r.conceptId == MockSeedService.conceptGroceriesId,
         );
-        expect(splitRule.amountCents, Money.fromPesos(290000));
+        expect(splitRule.amountCents, Money.fromDollars(290));
         expect(splitRule.startDate, DateTime(2026, 12, 26));
 
         // 4. Eliminar "Solo esta" en la nueva serie -> la celda queda vacía

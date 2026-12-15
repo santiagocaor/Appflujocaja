@@ -319,7 +319,7 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
       return;
     }
 
-    final amountCents = Money.tryParsePesosToCents(_amountController.text);
+    final amountCents = Money.tryParseToCents(_amountController.text);
     if (amountCents == null || amountCents <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Ingresa un monto válido mayor a 0.')),
@@ -734,7 +734,7 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
                     const SizedBox(height: 14),
                   ],
 
-                  // Monto en COP
+                  // Monto en CAD
                   TextFormField(
                     key: const ValueKey<String>('tx_form_amount'),
                     controller: _amountController,
@@ -742,14 +742,14 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
                       decimal: true,
                     ),
                     decoration: const InputDecoration(
-                      labelText: 'Monto (COP)',
-                      hintText: 'Ej. 250000',
-                      prefixText: r'$ ',
+                      labelText: 'Monto (CAD)',
+                      hintText: 'Ej. 250.00',
+                      prefixText: r'CA$ ',
                       prefixIcon: Icon(Icons.payments_outlined),
                       border: OutlineInputBorder(),
                     ),
                     validator: (value) {
-                      final cents = Money.tryParsePesosToCents(value ?? '');
+                      final cents = Money.tryParseToCents(value ?? '');
                       if (cents == null || cents <= 0) {
                         return 'Ingresa un monto mayor que 0';
                       }

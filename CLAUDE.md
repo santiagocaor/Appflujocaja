@@ -12,7 +12,7 @@ Aplicación multiplataforma en **Flutter** (*mobile-first*, con soporte para Web
   - Fase 2: `HiveCashFlowRepository` con `hive_ce`.
   - Futuro: migrable a Supabase sin tocar UI ni providers.
 - **Tabla matriz:** `two_dimensional_scrollables` (`TableView`) para scroll bidireccional con columna y filas fijas (no sincronizar scroll manualmente).
-- **Dinero:** Todos los montos se almacenan como enteros en centavos (`int`), siempre positivos (el signo depende del tipo). Moneda y locale: **`COP` / `es_CO`**.
+- **Dinero:** Todos los montos se almacenan como enteros en centavos (`int`), siempre positivos (el signo depende del tipo). Moneda y formato numérico: **`CAD` (`en_CA`, símbolo `CA$`)** con interfaz en español.
 - **Fechas sin hora:** Toda fecha de negocio es solo fecha (año, mes, día), sin hora ni zona horaria. Para sumar o restar días usar **siempre** aritmética de calendario `DateTime(y, m, d + n)`. **Nunca** `Duration(days: n)` (evita bugs de DST).
 - **Ciclo semanal con corte mensual:** Semanas de lunes a domingo **acotadas a los límites de cada mes calendario** (del día `1` al último día del mes). Si un mes no empieza en lunes o no termina en domingo, la primera y/o última semana se recortan al límite del mes (ej. Dic 2026: `01-06 Dic`, `07-13 Dic`, `14-20 Dic`, `21-27 Dic`, `28-31 Dic`; Ene 2027: `01-03 Ene`, `04-10 Ene`...).
 - **"Mes de la matriz":** Corresponde estrictamente al mes calendario completo (`1` al `28/29/30/31`). La columna `Total Mes` y los presupuestos mensuales suman exactamente los movimientos de ese mes sin mezclar días de meses adyacentes.
@@ -28,7 +28,7 @@ Aplicación multiplataforma en **Flutter** (*mobile-first*, con soporte para Web
 ## Arquitectura y estructura de carpetas (`lib/`)
 
 - `core/utils/week_calculator.dart`: aritmética de fechas sin hora, lunes-domingo y semanas por "mes de la matriz".
-- `core/utils/money.dart`: conversión y formato de centavos en `COP` (`es_CO`).
+- `core/utils/money.dart`: conversión y formato de centavos en `CAD` (`en_CA`).
 - `models/`: modelos inmutables con `toJson` / `fromJson` manuales:
   - `account_model.dart`
   - `macro_category_model.dart`

@@ -14,19 +14,19 @@ void main() {
         id: 'bank',
         name: 'Banco Principal',
         type: AccountType.bank,
-        initialBalanceCents: Money.fromPesos(1000000),
+        initialBalanceCents: Money.fromDollars(1000000),
       ),
       AccountModel(
         id: 'card',
         name: 'Tarjeta de Crédito',
         type: AccountType.creditCard,
-        initialBalanceCents: Money.fromPesos(-300000),
+        initialBalanceCents: Money.fromDollars(-300000),
       ),
       AccountModel(
         id: 'cash',
         name: 'Efectivo',
         type: AccountType.cash,
-        initialBalanceCents: Money.fromPesos(100000),
+        initialBalanceCents: Money.fromDollars(100000),
       ),
     ];
 
@@ -34,7 +34,7 @@ void main() {
       // Saldo global inicial = 1.000.000 - 300.000 + 100.000 = 800.000
       expect(
         BalanceCalculator.globalInitialBalance(accounts),
-        Money.fromPesos(800000),
+        Money.fromDollars(800000),
       );
 
       final startDate = DateTime(2026, 11, 30); // Lunes (última semana de Nov)
@@ -46,7 +46,7 @@ void main() {
           id: 't1',
           type: TransactionType.income,
           date: DateTime(2026, 12, 1),
-          amountCents: Money.fromPesos(500000),
+          amountCents: Money.fromDollars(500000),
           description: 'Pago parcial',
           status: TransactionStatus.actual,
           accountId: 'bank',
@@ -56,7 +56,7 @@ void main() {
           id: 't2',
           type: TransactionType.expense,
           date: DateTime(2026, 12, 4),
-          amountCents: Money.fromPesos(200000),
+          amountCents: Money.fromDollars(200000),
           description: 'Gasto tarjeta',
           status: TransactionStatus.actual,
           accountId: 'card',
@@ -67,7 +67,7 @@ void main() {
           id: 't3',
           type: TransactionType.expense,
           date: DateTime(2027, 1, 2),
-          amountCents: Money.fromPesos(1300000),
+          amountCents: Money.fromDollars(1300000),
           description: 'Alquiler enero',
           status: TransactionStatus.projected,
           accountId: 'bank',
@@ -78,7 +78,7 @@ void main() {
           id: 't4',
           type: TransactionType.income,
           date: DateTime(2027, 1, 5),
-          amountCents: Money.fromPesos(600000),
+          amountCents: Money.fromDollars(600000),
           description: 'Ingreso enero',
           status: TransactionStatus.projected,
           accountId: 'bank',
@@ -101,30 +101,30 @@ void main() {
       final wJan04 = weekly['2027-01-04']!;
 
       // 30 Nov queda sin movimientos -> cierra en 800k
-      expect(wNov30.openingBalanceCents, Money.fromPesos(800000));
-      expect(wNov30.closingBalanceCents, Money.fromPesos(800000));
+      expect(wNov30.openingBalanceCents, Money.fromDollars(800000));
+      expect(wNov30.closingBalanceCents, Money.fromDollars(800000));
 
       // 01-06 Dic recibe +500k - 200k -> cierra en 1.100k
       expect(wDec01.openingBalanceCents, wNov30.closingBalanceCents);
-      expect(wDec01.closingBalanceCents, Money.fromPesos(1100000));
+      expect(wDec01.closingBalanceCents, Money.fromDollars(1100000));
 
       // Arrastre intacto dentro de diciembre
       expect(wDec07.openingBalanceCents, wDec01.closingBalanceCents);
-      expect(wDec07.closingBalanceCents, Money.fromPesos(1100000));
+      expect(wDec07.closingBalanceCents, Money.fromDollars(1100000));
 
       // 28-31 Dic corta el 31 Dic -> NO incluye el alquiler del 2 de enero
-      expect(wDec28.openingBalanceCents, Money.fromPesos(1100000));
+      expect(wDec28.openingBalanceCents, Money.fromDollars(1100000));
       expect(wDec28.totalExpenseCents, 0);
-      expect(wDec28.closingBalanceCents, Money.fromPesos(1100000));
+      expect(wDec28.closingBalanceCents, Money.fromDollars(1100000));
 
       // 01-03 Ene recibe el alquiler del 2 de enero y hereda el cierre del 31 Dic
       expect(wJan01.openingBalanceCents, wDec28.closingBalanceCents);
-      expect(wJan01.totalExpenseCents, Money.fromPesos(1300000));
-      expect(wJan01.closingBalanceCents, Money.fromPesos(-200000));
+      expect(wJan01.totalExpenseCents, Money.fromDollars(1300000));
+      expect(wJan01.closingBalanceCents, Money.fromDollars(-200000));
 
       // Arrastre intacto hacia 04-10 Ene
       expect(wJan04.openingBalanceCents, wJan01.closingBalanceCents);
-      expect(wJan04.closingBalanceCents, Money.fromPesos(400000));
+      expect(wJan04.closingBalanceCents, Money.fromDollars(400000));
     });
 
     test('las transferencias se registran informativamente pero NO cambian ingresos, gastos ni saldo global', () {
@@ -134,7 +134,7 @@ void main() {
           id: 'tr_1',
           type: TransactionType.transfer,
           date: DateTime(2026, 12, 10),
-          amountCents: Money.fromPesos(450000),
+          amountCents: Money.fromDollars(450000),
           description: 'Pago tarjeta de crédito',
           status: TransactionStatus.actual,
           accountId: 'bank',
@@ -153,7 +153,7 @@ void main() {
       expect(summary.totalIncomeCents, 0);
       expect(summary.totalExpenseCents, 0);
       expect(summary.netFlowCents, 0);
-      expect(summary.totalTransferCents, Money.fromPesos(450000));
+      expect(summary.totalTransferCents, Money.fromDollars(450000));
       expect(summary.closingBalanceCents, summary.openingBalanceCents);
     });
 
@@ -165,7 +165,7 @@ void main() {
           id: 'a1',
           type: TransactionType.income,
           date: DateTime(2026, 12, 10),
-          amountCents: Money.fromPesos(200000),
+          amountCents: Money.fromDollars(200000),
           description: 'Realizado pasado',
           status: TransactionStatus.actual,
           accountId: 'bank',
@@ -175,7 +175,7 @@ void main() {
           id: 'p1',
           type: TransactionType.expense,
           date: DateTime(2026, 12, 12),
-          amountCents: Money.fromPesos(100000),
+          amountCents: Money.fromDollars(100000),
           description: 'Proyectado vencido',
           status: TransactionStatus.projected,
           accountId: 'bank',
@@ -185,7 +185,7 @@ void main() {
           id: 'p2',
           type: TransactionType.expense,
           date: DateTime(2026, 12, 20),
-          amountCents: Money.fromPesos(300000),
+          amountCents: Money.fromDollars(300000),
           description: 'Proyectado futuro',
           status: TransactionStatus.projected,
           accountId: 'bank',
@@ -201,7 +201,7 @@ void main() {
           transactions: txs,
           asOfDate: today,
         ),
-        Money.fromPesos(1000000),
+        Money.fromDollars(1000000),
       );
 
       // Saldo Proyectado a 20 Dic = 800k + 200k - 100k - 300k = 600k
@@ -212,7 +212,7 @@ void main() {
           transactions: txs,
           asOfDate: DateTime(2026, 12, 20),
         ),
-        Money.fromPesos(600000),
+        Money.fromDollars(600000),
       );
     });
 

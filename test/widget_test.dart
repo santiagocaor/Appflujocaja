@@ -132,14 +132,14 @@ void main() {
       expect(find.text('Mercado semanal'), findsOneWidget);
       expect(find.text('Agregar aquí'), findsOneWidget);
 
-      // Tocar "+ Agregar aquí" y guardar un nuevo movimiento de $ 40.000
+      // Tocar "+ Agregar aquí" y guardar un nuevo movimiento de CA$40
       await tester.tap(find.text('Agregar aquí'));
       await tester.pumpAndSettle();
 
       expect(find.text('Registrar movimiento'), findsOneWidget);
 
       final amountField = find.byKey(const ValueKey<String>('tx_form_amount'));
-      await tester.enterText(amountField, '40000');
+      await tester.enterText(amountField, '40');
       final descField = find.byKey(
         const ValueKey<String>('tx_form_description'),
       );
@@ -148,8 +148,8 @@ void main() {
       await tester.tap(find.byKey(const ValueKey<String>('tx_form_submit')));
       await tester.pumpAndSettle();
 
-      // La celda pasa de $ 260.000 a $ 300.000
-      expect(find.text(Money.format(Money.fromPesos(300000))), findsWidgets);
+      // La celda pasa de CA$210 a CA$250
+      expect(find.text(Money.format(Money.fromDollars(250))), findsWidgets);
     },
   );
 }

@@ -28,13 +28,13 @@ void main() {
             id: 'bank',
             name: 'Banco',
             type: AccountType.bank,
-            initialBalanceCents: Money.fromPesos(2000000),
+            initialBalanceCents: Money.fromDollars(2000000),
           ),
           AccountModel(
             id: 'card',
             name: 'Tarjeta',
             type: AccountType.creditCard,
-            initialBalanceCents: Money.fromPesos(-500000),
+            initialBalanceCents: Money.fromDollars(-500000),
           ),
         ];
 
@@ -43,7 +43,7 @@ void main() {
             id: 't_inc',
             type: TransactionType.income,
             date: DateTime(2026, 12, 8),
-            amountCents: Money.fromPesos(1000000),
+            amountCents: Money.fromDollars(1000000),
             description: 'Salario',
             status: TransactionStatus.actual,
             accountId: 'bank',
@@ -53,7 +53,7 @@ void main() {
             id: 't_exp',
             type: TransactionType.expense,
             date: DateTime(2026, 12, 9),
-            amountCents: Money.fromPesos(200000),
+            amountCents: Money.fromDollars(200000),
             description: 'Compra TC',
             status: TransactionStatus.actual,
             accountId: 'card',
@@ -63,7 +63,7 @@ void main() {
             id: 't_tr',
             type: TransactionType.transfer,
             date: DateTime(2026, 12, 10),
-            amountCents: Money.fromPesos(600000),
+            amountCents: Money.fromDollars(600000),
             description: 'Abono TC',
             status: TransactionStatus.actual,
             accountId: 'bank',
@@ -74,7 +74,7 @@ void main() {
             id: 't_proj',
             type: TransactionType.expense,
             date: DateTime(2026, 12, 12),
-            amountCents: Money.fromPesos(300000),
+            amountCents: Money.fromDollars(300000),
             description: 'Proyectado',
             status: TransactionStatus.projected,
             accountId: 'bank',
@@ -92,8 +92,8 @@ void main() {
 
         // Banco: 2.000.000 + 1.000.000 - 600.000 = 2.400.000
         // Tarjeta: -500.000 - 200.000 + 600.000 = -100.000
-        expect(perAccount['bank'], Money.fromPesos(2400000));
-        expect(perAccount['card'], Money.fromPesos(-100000));
+        expect(perAccount['bank'], Money.fromDollars(2400000));
+        expect(perAccount['card'], Money.fromDollars(-100000));
 
         final globalReal = BalanceCalculator.calculateRealBalanceAsOf(
           accounts: accounts,
@@ -123,14 +123,14 @@ void main() {
         );
 
         // Agregamos:
-        // 1) Un movimiento proyectado vencido (3 días atrás: 11 Dic 2026, $ 180.000)
-        // 2) Un gasto extra en Supermercado (semana 14-20 Dic, $ 80.000) para superar
-        //    el presupuesto semanal de $ 280.000 ($ 260k + $ 80k = $ 340k -> Excedido).
+        // 1) Un movimiento proyectado vencido (3 días atrás: 11 Dic 2026, CA$180)
+        // 2) Un gasto extra en Supermercado (semana 14-20 Dic, CA$80) para superar
+        //    el presupuesto semanal de CA$230 (CA$210 + CA$80 = CA$290 -> Excedido).
         final overdueTx = TransactionModel(
           id: 'tx_overdue_1',
           type: TransactionType.expense,
           date: DateTime(2026, 12, 11),
-          amountCents: Money.fromPesos(180000),
+          amountCents: Money.fromDollars(180),
           description: 'Factura agua pendiente',
           status: TransactionStatus.projected,
           accountId: MockSeedService.accBankId,
@@ -140,7 +140,7 @@ void main() {
           id: 'tx_over_budget_groceries',
           type: TransactionType.expense,
           date: DateTime(2026, 12, 15),
-          amountCents: Money.fromPesos(80000),
+          amountCents: Money.fromDollars(80),
           description: 'Compra adicional supermercado',
           status: TransactionStatus.projected,
           accountId: MockSeedService.accCardId,
@@ -239,13 +239,13 @@ void main() {
         final fixedToday = DateTime(2026, 12, 14);
         final seed = MockSeedService.createSeedData(referenceToday: fixedToday);
 
-        // Agregamos un gasto extra en Electricidad (presupuesto mensual $ 220.000;
-        // regla mensual $ 195.000 + $ 50.000 = $ 245.000 -> excedido mensual)
+        // Agregamos un gasto extra en Electricidad (presupuesto mensual CA$160;
+        // regla mensual CA$140 + CA$50 = CA$190 -> excedido mensual)
         final extraElectricity = TransactionModel(
           id: 'tx_elec_extra',
           type: TransactionType.expense,
           date: DateTime(2026, 12, 16),
-          amountCents: Money.fromPesos(50000),
+          amountCents: Money.fromDollars(50),
           description: 'Recargo energía',
           status: TransactionStatus.projected,
           accountId: MockSeedService.accBankId,
@@ -287,8 +287,8 @@ void main() {
               a.period == BudgetPeriod.monthly,
         );
         expect(elecAlert.isExceeded, isTrue);
-        expect(elecAlert.spentCents, Money.fromPesos(245000));
-        expect(elecAlert.budgetCents, Money.fromPesos(220000));
+        expect(elecAlert.spentCents, Money.fromDollars(190));
+        expect(elecAlert.budgetCents, Money.fromDollars(160));
 
         // Alerta de saldo bajo detectada en horizonte
         expect(vm.lowBalanceAlerts, isNotEmpty);

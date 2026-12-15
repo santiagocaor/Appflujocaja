@@ -223,14 +223,14 @@ void main() {
         final importedSnapshot = CashFlowSnapshot(
           settings: AppSettingsModel(
             startDate: DateTime(2026, 12, 7),
-            lowBalanceThresholdCents: Money.fromPesos(750000),
+            lowBalanceThresholdCents: Money.fromDollars(750000),
           ),
           accounts: <AccountModel>[
             AccountModel(
               id: 'acc_imported_1',
               name: 'Cuenta Importada',
               type: AccountType.bank,
-              initialBalanceCents: Money.fromPesos(6500000),
+              initialBalanceCents: Money.fromDollars(6500000),
             ),
           ],
           macroCategories: <MacroCategoryModel>[
@@ -261,7 +261,7 @@ void main() {
               id: 'tx_imp_1',
               type: TransactionType.expense,
               date: DateTime(2026, 12, 10),
-              amountCents: Money.fromPesos(150000),
+              amountCents: Money.fromDollars(150000),
               description: 'Gasto del respaldo',
               status: TransactionStatus.actual,
               accountId: 'acc_imported_1',
@@ -320,7 +320,7 @@ void main() {
         final saved = await repo.loadSnapshot();
         expect(
           saved.settings.lowBalanceThresholdCents,
-          Money.fromPesos(750000),
+          Money.fromDollars(750000),
         );
         expect(saved.accounts.single.name, 'Cuenta Importada');
         expect(saved.concepts.single.name, 'Concepto Importado');
