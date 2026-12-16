@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:two_dimensional_scrollables/two_dimensional_scrollables.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/category_icons.dart';
 import '../../core/utils/money.dart';
 import '../../models/concept_model.dart';
@@ -134,18 +135,17 @@ class CashflowMatrixTable extends ConsumerWidget {
     final collapsedNodes = ref.watch(collapsedNodesProvider);
     final rows = _buildRowSpecs(collapsedNodes);
     final weeks = viewModel.weeks;
-    final columnCount = 1 + weeks.length + 1; // Jerarquía + semanas + Total Mes
+    final columnCount = 1 + weeks.length + 1;
 
-    final theme = Theme.of(context);
-    final borderColor = theme.colorScheme.outlineVariant.withValues(alpha: 0.7);
-    final strongBorderColor = theme.colorScheme.outline.withValues(alpha: 0.55);
+    const borderColor = Color(0xFFE6ECF2);
+    const strongBorderColor = AppTheme.borderStrong;
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final isCompact = constraints.maxWidth < 720;
-        final leftColumnWidth = isCompact ? 188.0 : 254.0;
-        final minWeekWidth = isCompact ? 116.0 : 132.0;
-        final minTotalWidth = isCompact ? 124.0 : 144.0;
+        final leftColumnWidth = isCompact ? 192.0 : 264.0;
+        final minWeekWidth = isCompact ? 116.0 : 134.0;
+        final minTotalWidth = isCompact ? 126.0 : 148.0;
 
         final remainingWidth = constraints.maxWidth - leftColumnWidth;
         final naturalDataWidth = weeks.length * minWeekWidth + minTotalWidth;
@@ -180,10 +180,10 @@ class CashflowMatrixTable extends ConsumerWidget {
                 border: TableSpanBorder(
                   trailing: BorderSide(
                     color: isLeft ? strongBorderColor : borderColor,
-                    width: isLeft ? 1.2 : 0.7,
+                    width: isLeft ? 1.2 : 0.8,
                   ),
                   leading: isTotal
-                      ? BorderSide(color: strongBorderColor, width: 1.0)
+                      ? const BorderSide(color: strongBorderColor, width: 1.0)
                       : BorderSide.none,
                 ),
               ),
@@ -192,18 +192,18 @@ class CashflowMatrixTable extends ConsumerWidget {
           rowBuilder: (int rowIndex) {
             final spec = rows[rowIndex];
             final height = switch (spec.kind) {
-              _MatrixRowKind.header => 60.0,
-              _MatrixRowKind.summaryClosing => 40.0,
+              _MatrixRowKind.header => 58.0,
+              _MatrixRowKind.summaryClosing => 38.0,
               _MatrixRowKind.summaryOpening ||
               _MatrixRowKind.summaryIncome ||
               _MatrixRowKind.summaryExpense ||
-              _MatrixRowKind.summaryNetFlow => 34.0,
+              _MatrixRowKind.summaryNetFlow => 33.0,
               _MatrixRowKind.sectionIncome ||
               _MatrixRowKind.sectionExpense ||
-              _MatrixRowKind.transfers => 40.0,
-              _MatrixRowKind.macroCategory => 38.0,
-              _MatrixRowKind.subcategory => 36.0,
-              _MatrixRowKind.concept => 36.0,
+              _MatrixRowKind.transfers => 38.0,
+              _MatrixRowKind.macroCategory => 36.0,
+              _MatrixRowKind.subcategory => 34.0,
+              _MatrixRowKind.concept => 34.0,
             };
 
             final isSummaryBottom = spec.kind == _MatrixRowKind.summaryClosing;
@@ -214,10 +214,10 @@ class CashflowMatrixTable extends ConsumerWidget {
               foregroundDecoration: TableSpanDecoration(
                 border: TableSpanBorder(
                   trailing: BorderSide(
-                    color: (isSummaryBottom || isHeader)
-                        ? strongBorderColor
-                        : borderColor,
-                    width: isSummaryBottom ? 1.8 : (isHeader ? 1.2 : 0.7),
+                    color: isSummaryBottom
+                        ? AppTheme.brandPrimary.withValues(alpha: 0.25)
+                        : (isHeader ? AppTheme.brandPrimary : borderColor),
+                    width: isSummaryBottom ? 2.0 : 0.8,
                   ),
                 ),
               ),
@@ -257,18 +257,20 @@ class CashflowMatrixTable extends ConsumerWidget {
     final week = (!isLeft && !isTotalCol) ? viewModel.weeks[colIndex - 1] : null;
     final isCurrentWeek = week != null && week.contains(viewModel.today);
 
-    // 1. Fila de encabezados
+    // 1. Fila de encabezados (azul petróleo oscuro ejecutivo)
     if (spec.kind == _MatrixRowKind.header) {
       if (isLeft) {
         return Container(
-          color: theme.colorScheme.surfaceContainerHighest,
+          color: AppTheme.brandPrimary,
           padding: const EdgeInsets.symmetric(horizontal: 14),
           alignment: Alignment.centerLeft,
-          child: Text(
+          child: const Text(
             'Macro / Sub / Concepto',
-            style: theme.textTheme.labelMedium?.copyWith(
+            style: TextStyle(
+              fontSize: 12,
               fontWeight: FontWeight.w700,
-              color: theme.colorScheme.onSurface,
+              color: Colors.white,
+              letterSpacing: 0.15,
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -278,26 +280,28 @@ class CashflowMatrixTable extends ConsumerWidget {
 
       if (isTotalCol) {
         return Container(
-          color: theme.colorScheme.primaryContainer.withValues(alpha: 0.65),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          color: AppTheme.brandPrimaryLight,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           alignment: Alignment.centerRight,
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: <Widget>[
-              Text(
+              const Text(
                 'Total Mes',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: theme.colorScheme.onPrimaryContainer,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                  letterSpacing: 0.1,
                 ),
               ),
               Text(
                 '${viewModel.weeks.length} sem.',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onPrimaryContainer.withValues(
-                    alpha: 0.8,
-                  ),
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w500,
+                  color: Colors.white.withValues(alpha: 0.78),
                 ),
               ),
             ],
@@ -307,10 +311,17 @@ class CashflowMatrixTable extends ConsumerWidget {
 
       final w = week!;
       return Container(
-        color: isCurrentWeek
-            ? theme.colorScheme.primary.withValues(alpha: 0.14)
-            : theme.colorScheme.surfaceContainerHighest,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: isCurrentWeek
+              ? const Color(0xFF10495E)
+              : AppTheme.brandPrimary,
+          border: isCurrentWeek
+              ? const Border(
+                  top: BorderSide(color: Color(0xFF34D399), width: 3),
+                )
+              : null,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         alignment: Alignment.centerRight,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -326,19 +337,20 @@ class CashflowMatrixTable extends ConsumerWidget {
                     width: 6,
                     height: 6,
                     margin: const EdgeInsets.only(right: 5),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.primary,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF34D399),
                       shape: BoxShape.circle,
                     ),
                   ),
                 ],
                 Text(
                   'Sem ${w.weekIndexInMonth}',
-                  style: theme.textTheme.labelMedium?.copyWith(
+                  style: TextStyle(
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: isCurrentWeek
-                        ? theme.colorScheme.primary
-                        : theme.colorScheme.onSurface,
+                        ? const Color(0xFFA7F3D0)
+                        : Colors.white,
                   ),
                 ),
               ],
@@ -346,8 +358,11 @@ class CashflowMatrixTable extends ConsumerWidget {
             const SizedBox(height: 2),
             Text(
               w.formatHeaderRange(),
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+                color: Colors.white.withValues(alpha: 0.78),
+                fontFeatures: AppTheme.tabularNumbers,
               ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -375,10 +390,8 @@ class CashflowMatrixTable extends ConsumerWidget {
       final isIncome = spec.kind == _MatrixRowKind.sectionIncome;
       final nodeKey = isIncome ? _incomeSectionKey : _expenseSectionKey;
       final collapsed = collapsedNodes.contains(nodeKey);
-      final sectionColor = isIncome
-          ? const Color(0xFF1B8A5A)
-          : const Color(0xFFC62828);
-      final bg = sectionColor.withValues(alpha: 0.08);
+      final sectionColor = isIncome ? AppTheme.income : AppTheme.expense;
+      final bg = isIncome ? const Color(0xFFF0FDF8) : const Color(0xFFFEF6F6);
 
       if (isLeft) {
         return Material(
@@ -386,14 +399,19 @@ class CashflowMatrixTable extends ConsumerWidget {
           child: InkWell(
             onTap: () =>
                 ref.read(collapsedNodesProvider.notifier).toggle(nodeKey),
-            child: Padding(
+            child: Container(
+              decoration: BoxDecoration(
+                border: Border(
+                  left: BorderSide(color: sectionColor, width: 3.5),
+                ),
+              ),
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Row(
                 children: <Widget>[
                   Icon(
                     collapsed
-                        ? Icons.keyboard_arrow_right
-                        : Icons.keyboard_arrow_down,
+                        ? Icons.keyboard_arrow_right_rounded
+                        : Icons.keyboard_arrow_down_rounded,
                     size: 20,
                     color: sectionColor,
                   ),
@@ -402,8 +420,9 @@ class CashflowMatrixTable extends ConsumerWidget {
                     child: Text(
                       isIncome ? 'Ingresos' : 'Gastos',
                       style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
                         color: sectionColor,
+                        letterSpacing: -0.1,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -430,14 +449,15 @@ class CashflowMatrixTable extends ConsumerWidget {
       }
 
       return Container(
-        color: isTotalCol ? sectionColor.withValues(alpha: 0.13) : bg,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        color: isTotalCol ? sectionColor.withValues(alpha: 0.11) : bg,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         alignment: Alignment.centerRight,
         child: Text(
           Money.format(amount, emptyIfZero: true),
-          style: theme.textTheme.bodyMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: amount == 0 ? theme.colorScheme.outline : sectionColor,
+          style: theme.textTheme.bodySmall?.copyWith(
+            fontWeight: FontWeight.w800,
+            color: amount == 0 ? AppTheme.textMuted : sectionColor,
+            fontFeatures: AppTheme.tabularNumbers,
           ),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -445,12 +465,13 @@ class CashflowMatrixTable extends ConsumerWidget {
       );
     }
 
-    // 4. Nivel 1: Fila de Macro-categoría (colapsable, subtotal de subcategorías)
+    // 4. Nivel 1: Macro-categoría
     if (spec.kind == _MatrixRowKind.macroCategory) {
       final macro = spec.macroCategory!;
       final nodeKey = _macroNodeKey(macro.id);
       final collapsed = collapsedNodes.contains(nodeKey);
-      final bg = theme.colorScheme.surfaceContainerLow;
+      const bg = AppTheme.surfaceSubtle;
+      final macroColor = Color(macro.colorValue);
 
       if (isLeft) {
         return Material(
@@ -460,28 +481,37 @@ class CashflowMatrixTable extends ConsumerWidget {
             onTap: () =>
                 ref.read(collapsedNodesProvider.notifier).toggle(nodeKey),
             child: Padding(
-              padding: const EdgeInsets.only(left: 16, right: 8),
+              padding: const EdgeInsets.only(left: 14, right: 8),
               child: Row(
                 children: <Widget>[
                   Icon(
                     collapsed
-                        ? Icons.keyboard_arrow_right
-                        : Icons.keyboard_arrow_down,
+                        ? Icons.keyboard_arrow_right_rounded
+                        : Icons.keyboard_arrow_down_rounded,
                     size: 18,
-                    color: theme.colorScheme.onSurfaceVariant,
+                    color: AppTheme.textSecondary,
                   ),
                   const SizedBox(width: 4),
-                  Icon(
-                    CategoryIcons.fromCodePoint(macro.iconCodePoint),
-                    size: 16,
-                    color: Color(macro.colorValue),
+                  Container(
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      color: macroColor.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Icon(
+                      CategoryIcons.fromCodePoint(macro.iconCodePoint),
+                      size: 13,
+                      color: macroColor,
+                    ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       macro.name,
-                      style: theme.textTheme.bodyMedium?.copyWith(
+                      style: theme.textTheme.bodySmall?.copyWith(
                         fontWeight: FontWeight.w700,
+                        color: AppTheme.textPrimary,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -500,19 +530,18 @@ class CashflowMatrixTable extends ConsumerWidget {
 
       return Container(
         color: isTotalCol
-            ? theme.colorScheme.surfaceContainer
+            ? AppTheme.surfaceMuted
             : (isCurrentWeek
-                  ? theme.colorScheme.primary.withValues(alpha: 0.04)
+                  ? AppTheme.brandPrimary.withValues(alpha: 0.035)
                   : bg),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         alignment: Alignment.centerRight,
         child: Text(
           Money.format(amount, emptyIfZero: true),
           style: theme.textTheme.bodySmall?.copyWith(
             fontWeight: FontWeight.w700,
-            color: amount == 0
-                ? theme.colorScheme.outline
-                : theme.colorScheme.onSurface,
+            color: amount == 0 ? AppTheme.textMuted : AppTheme.textPrimary,
+            fontFeatures: AppTheme.tabularNumbers,
           ),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -520,13 +549,13 @@ class CashflowMatrixTable extends ConsumerWidget {
       );
     }
 
-    // 5. Nivel 2: Fila de Subcategoría (colapsable, subtotal de conceptos)
+    // 5. Nivel 2: Subcategoría
     if (spec.kind == _MatrixRowKind.subcategory) {
       final macro = spec.macroCategory!;
       final sub = spec.subcategory!;
       final nodeKey = _subcategoryNodeKey(sub.id);
       final collapsed = collapsedNodes.contains(nodeKey);
-      final bg = theme.colorScheme.surfaceContainerLowest;
+      const bg = Color(0xFFFCFDFE);
       final subIcon = CategoryIcons.fromCodePoint(
         sub.iconCodePoint ?? macro.iconCodePoint,
       );
@@ -544,10 +573,10 @@ class CashflowMatrixTable extends ConsumerWidget {
                 children: <Widget>[
                   Icon(
                     collapsed
-                        ? Icons.keyboard_arrow_right
-                        : Icons.keyboard_arrow_down,
+                        ? Icons.keyboard_arrow_right_rounded
+                        : Icons.keyboard_arrow_down_rounded,
                     size: 16,
-                    color: theme.colorScheme.onSurfaceVariant,
+                    color: AppTheme.textMuted,
                   ),
                   const SizedBox(width: 4),
                   Icon(
@@ -561,7 +590,7 @@ class CashflowMatrixTable extends ConsumerWidget {
                       sub.name,
                       style: theme.textTheme.bodySmall?.copyWith(
                         fontWeight: FontWeight.w600,
-                        color: theme.colorScheme.onSurface,
+                        color: AppTheme.textSecondary,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -580,19 +609,18 @@ class CashflowMatrixTable extends ConsumerWidget {
 
       return Container(
         color: isTotalCol
-            ? theme.colorScheme.surfaceContainerLow
+            ? AppTheme.surfaceSubtle
             : (isCurrentWeek
-                  ? theme.colorScheme.primary.withValues(alpha: 0.03)
+                  ? AppTheme.brandPrimary.withValues(alpha: 0.025)
                   : bg),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         alignment: Alignment.centerRight,
         child: Text(
           Money.format(amount, emptyIfZero: true),
           style: theme.textTheme.bodySmall?.copyWith(
             fontWeight: FontWeight.w600,
-            color: amount == 0
-                ? theme.colorScheme.outline
-                : theme.colorScheme.onSurfaceVariant,
+            color: amount == 0 ? AppTheme.textMuted : AppTheme.textSecondary,
+            fontFeatures: AppTheme.tabularNumbers,
           ),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -600,7 +628,7 @@ class CashflowMatrixTable extends ConsumerWidget {
       );
     }
 
-    // 6. Nivel 3: Fila de Concepto (hoja interactiva que abre el modal de celda)
+    // 6. Nivel 3: Concepto (celdas interactivas)
     if (spec.kind == _MatrixRowKind.concept) {
       final macro = spec.macroCategory!;
       final sub = spec.subcategory!;
@@ -609,18 +637,26 @@ class CashflowMatrixTable extends ConsumerWidget {
 
       if (isLeft) {
         return Container(
-          color: overMonthlyBudget
-              ? const Color(0xFFFFF8E1)
-              : theme.colorScheme.surface,
+          color: overMonthlyBudget ? AppTheme.warningSoft : AppTheme.surfaceCard,
           padding: const EdgeInsets.only(left: 52, right: 8),
           alignment: Alignment.centerLeft,
           child: Row(
             children: <Widget>[
+              Container(
+                width: 4,
+                height: 4,
+                margin: const EdgeInsets.only(right: 8),
+                decoration: BoxDecoration(
+                  color: Color(macro.colorValue).withValues(alpha: 0.45),
+                  shape: BoxShape.circle,
+                ),
+              ),
               Expanded(
                 child: Text(
                   concept.name,
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurface,
+                    color: AppTheme.textPrimary,
+                    fontWeight: FontWeight.w500,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -632,7 +668,7 @@ class CashflowMatrixTable extends ConsumerWidget {
                   child: Icon(
                     Icons.warning_amber_rounded,
                     size: 15,
-                    color: Color(0xFFEF6C00),
+                    color: AppTheme.warning,
                   ),
                 ),
             ],
@@ -644,19 +680,18 @@ class CashflowMatrixTable extends ConsumerWidget {
         final total = viewModel.conceptMonthTotals[concept.id] ?? 0;
         return Container(
           color: overMonthlyBudget
-              ? const Color(0xFFFFF3CD)
-              : theme.colorScheme.surfaceContainerLowest,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+              ? const Color(0xFFFEF3C7)
+              : AppTheme.surfaceSubtle,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           alignment: Alignment.centerRight,
           child: Text(
             Money.format(total, emptyIfZero: true),
             style: theme.textTheme.bodySmall?.copyWith(
               fontWeight: FontWeight.w600,
+              fontFeatures: AppTheme.tabularNumbers,
               color: overMonthlyBudget
-                  ? const Color(0xFFB26A00)
-                  : (total == 0
-                        ? theme.colorScheme.outline
-                        : theme.colorScheme.onSurface),
+                  ? const Color(0xFFB45309)
+                  : (total == 0 ? AppTheme.textMuted : AppTheme.textPrimary),
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -674,21 +709,20 @@ class CashflowMatrixTable extends ConsumerWidget {
 
       final Color bgColor;
       if (isBeforeStart) {
-        bgColor = theme.colorScheme.surfaceContainerHighest.withValues(
-          alpha: 0.45,
-        );
+        bgColor = AppTheme.surfaceMuted.withValues(alpha: 0.55);
       } else if (overWeeklyBudget) {
-        bgColor = const Color(0xFFFFF3CD);
+        bgColor = const Color(0xFFFEF3C7);
       } else if (isCurrentWeek) {
-        bgColor = theme.colorScheme.primary.withValues(alpha: 0.04);
+        bgColor = AppTheme.brandPrimary.withValues(alpha: 0.03);
       } else {
-        bgColor = theme.colorScheme.surface;
+        bgColor = AppTheme.surfaceCard;
       }
 
       return Material(
         color: bgColor,
         child: InkWell(
           key: ValueKey<String>('cell_${concept.id}_${w.key}'),
+          hoverColor: AppTheme.brandPrimary.withValues(alpha: 0.06),
           onTap: () => showCellDetailModal(
             context: context,
             week: w,
@@ -697,7 +731,7 @@ class CashflowMatrixTable extends ConsumerWidget {
             concept: concept,
           ),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: <Widget>[
@@ -707,9 +741,9 @@ class CashflowMatrixTable extends ConsumerWidget {
                     child: Tooltip(
                       message: 'Contiene proyectados vencidos',
                       child: Icon(
-                        Icons.schedule,
+                        Icons.schedule_rounded,
                         size: 13,
-                        color: Color(0xFFE65100),
+                        color: AppTheme.warning,
                       ),
                     ),
                   )
@@ -719,7 +753,7 @@ class CashflowMatrixTable extends ConsumerWidget {
                     height: 5,
                     margin: const EdgeInsets.only(right: 5),
                     decoration: BoxDecoration(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.55),
+                      color: AppTheme.brandAccent.withValues(alpha: 0.65),
                       shape: BoxShape.circle,
                     ),
                   ),
@@ -735,13 +769,12 @@ class CashflowMatrixTable extends ConsumerWidget {
                       fontWeight: cellData.totalCents > 0
                           ? FontWeight.w500
                           : FontWeight.w400,
+                      fontFeatures: AppTheme.tabularNumbers,
                       color: overWeeklyBudget
-                          ? const Color(0xFFB26A00)
+                          ? const Color(0xFFB45309)
                           : (cellData.totalCents == 0
-                                ? theme.colorScheme.outline.withValues(
-                                    alpha: 0.7,
-                                  )
-                                : theme.colorScheme.onSurface),
+                                ? AppTheme.textMuted.withValues(alpha: 0.65)
+                                : AppTheme.textPrimary),
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -754,29 +787,32 @@ class CashflowMatrixTable extends ConsumerWidget {
       );
     }
 
-    // 7. Sección informativa de Transferencias (al final)
-    final transferBg = theme.colorScheme.secondaryContainer.withValues(
-      alpha: 0.35,
-    );
+    // 7. Sección informativa de Transferencias
+    const transferBg = Color(0xFFF5F7FF);
     if (isLeft) {
       return Container(
-        color: transferBg,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: const BoxDecoration(
+          color: transferBg,
+          border: Border(
+            left: BorderSide(color: AppTheme.transfer, width: 3.5),
+          ),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         alignment: Alignment.centerLeft,
         child: Row(
           children: <Widget>[
-            Icon(
-              Icons.swap_horiz,
+            const Icon(
+              Icons.swap_horiz_rounded,
               size: 18,
-              color: theme.colorScheme.secondary,
+              color: AppTheme.transfer,
             ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
                 'Transferencias',
-                style: theme.textTheme.bodyMedium?.copyWith(
+                style: theme.textTheme.bodySmall?.copyWith(
                   fontWeight: FontWeight.w700,
-                  color: theme.colorScheme.secondary,
+                  color: AppTheme.transfer,
                 ),
                 overflow: TextOverflow.ellipsis,
               ),
@@ -788,14 +824,15 @@ class CashflowMatrixTable extends ConsumerWidget {
 
     if (isTotalCol) {
       return Container(
-        color: theme.colorScheme.secondaryContainer.withValues(alpha: 0.55),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        color: AppTheme.transferSoft,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         alignment: Alignment.centerRight,
         child: Text(
           Money.format(viewModel.monthTotalTransferCents, emptyIfZero: true),
           style: theme.textTheme.bodySmall?.copyWith(
             fontWeight: FontWeight.w700,
-            color: theme.colorScheme.secondary,
+            color: AppTheme.transfer,
+            fontFeatures: AppTheme.tabularNumbers,
           ),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -809,13 +846,14 @@ class CashflowMatrixTable extends ConsumerWidget {
       color: transferBg,
       child: InkWell(
         key: ValueKey<String>('cell_transfers_${w.key}'),
+        hoverColor: AppTheme.transfer.withValues(alpha: 0.08),
         onTap: () => showCellDetailModal(
           context: context,
           week: w,
           isTransfers: true,
         ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Align(
             alignment: Alignment.centerRight,
             child: Text(
@@ -825,9 +863,10 @@ class CashflowMatrixTable extends ConsumerWidget {
                     ? FontStyle.italic
                     : FontStyle.normal,
                 fontWeight: FontWeight.w600,
+                fontFeatures: AppTheme.tabularNumbers,
                 color: transferCell.totalCents == 0
-                    ? theme.colorScheme.outline
-                    : theme.colorScheme.secondary,
+                    ? AppTheme.textMuted
+                    : AppTheme.transfer,
               ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -869,16 +908,14 @@ class CashflowMatrixTable extends ConsumerWidget {
 
     if (isLeft) {
       return Container(
-        color: isClosing
-            ? theme.colorScheme.surfaceContainerHigh
-            : theme.colorScheme.surfaceContainerLowest,
+        color: isClosing ? const Color(0xFFEAF0F5) : AppTheme.surfaceCard,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         alignment: Alignment.centerLeft,
         child: Text(
           label,
           style: theme.textTheme.bodySmall?.copyWith(
             fontWeight: isClosing ? FontWeight.w800 : FontWeight.w600,
-            color: theme.colorScheme.onSurface,
+            color: isClosing ? AppTheme.brandPrimary : AppTheme.textSecondary,
           ),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -916,44 +953,38 @@ class CashflowMatrixTable extends ConsumerWidget {
 
     Color bgColor;
     if (isLowBalanceAlert) {
-      bgColor = const Color(0xFFFDECEC);
+      bgColor = AppTheme.expenseSoft;
     } else if (isClosing) {
       bgColor = isTotalCol
-          ? theme.colorScheme.primaryContainer.withValues(alpha: 0.45)
-          : theme.colorScheme.surfaceContainerHigh;
+          ? const Color(0xFFDCEBF3)
+          : const Color(0xFFEAF0F5);
     } else if (isTotalCol) {
-      bgColor = theme.colorScheme.primaryContainer.withValues(alpha: 0.18);
+      bgColor = AppTheme.surfaceSubtle;
     } else if (isCurrentWeek) {
-      bgColor = theme.colorScheme.primary.withValues(alpha: 0.05);
+      bgColor = AppTheme.brandPrimary.withValues(alpha: 0.035);
     } else {
-      bgColor = theme.colorScheme.surfaceContainerLowest;
+      bgColor = AppTheme.surfaceCard;
     }
 
-    Color textColor = theme.colorScheme.onSurface;
+    Color textColor = AppTheme.textPrimary;
     if (valueCents == null) {
-      textColor = theme.colorScheme.outline;
+      textColor = AppTheme.textMuted;
     } else if (isLowBalanceAlert) {
-      textColor = const Color(0xFFB71C1C);
+      textColor = AppTheme.expense;
     } else {
       switch (spec.kind) {
         case _MatrixRowKind.summaryIncome:
-          textColor = valueCents > 0
-              ? const Color(0xFF1B8A5A)
-              : theme.colorScheme.outline;
+          textColor = valueCents > 0 ? AppTheme.income : AppTheme.textMuted;
         case _MatrixRowKind.summaryExpense:
-          textColor = valueCents > 0
-              ? const Color(0xFFC62828)
-              : theme.colorScheme.outline;
+          textColor = valueCents > 0 ? AppTheme.expense : AppTheme.textMuted;
         case _MatrixRowKind.summaryNetFlow:
           textColor = valueCents > 0
-              ? const Color(0xFF1B8A5A)
-              : (valueCents < 0
-                    ? const Color(0xFFC62828)
-                    : theme.colorScheme.onSurfaceVariant);
+              ? AppTheme.income
+              : (valueCents < 0 ? AppTheme.expense : AppTheme.textSecondary);
         case _MatrixRowKind.summaryClosing:
-          textColor = theme.colorScheme.onSurface;
+          textColor = AppTheme.brandPrimary;
         default:
-          textColor = theme.colorScheme.onSurfaceVariant;
+          textColor = AppTheme.textSecondary;
       }
     }
 
@@ -966,7 +997,7 @@ class CashflowMatrixTable extends ConsumerWidget {
 
     return Container(
       color: bgColor,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       alignment: Alignment.centerRight,
       child: Row(
         mainAxisAlignment: MainAxisAlignment.end,
@@ -977,7 +1008,7 @@ class CashflowMatrixTable extends ConsumerWidget {
               child: Icon(
                 Icons.warning_rounded,
                 size: 15,
-                color: Color(0xFFB71C1C),
+                color: AppTheme.expense,
               ),
             ),
             const SizedBox(width: 4),
@@ -988,6 +1019,7 @@ class CashflowMatrixTable extends ConsumerWidget {
               style: theme.textTheme.bodySmall?.copyWith(
                 fontWeight: isClosing ? FontWeight.w800 : FontWeight.w600,
                 color: textColor,
+                fontFeatures: AppTheme.tabularNumbers,
               ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

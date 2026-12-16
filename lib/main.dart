@@ -7,6 +7,7 @@ import 'package:hive_ce_flutter/hive_ce_flutter.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 
+import 'core/theme/app_theme.dart';
 import 'providers/cashflow_providers.dart';
 import 'repositories/hive_cash_flow_repository.dart';
 import 'ui/screens/cashflow_matrix_screen.dart';
@@ -46,11 +47,6 @@ class AppFlujocaja extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF0F5E78),
-      brightness: Brightness.light,
-    );
-
     return MaterialApp(
       title: 'Flujo de Caja Semanal',
       debugShowCheckedModeBanner: false,
@@ -65,17 +61,7 @@ class AppFlujocaja extends StatelessWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: colorScheme,
-        scaffoldBackgroundColor: const Color(0xFFF7F9FB),
-        appBarTheme: AppBarTheme(
-          backgroundColor: colorScheme.surface,
-          foregroundColor: colorScheme.onSurface,
-          elevation: 0,
-          scrolledUnderElevation: 1,
-        ),
-      ),
+      theme: AppTheme.light(),
       home: const CashflowMatrixScreen(),
     );
   }

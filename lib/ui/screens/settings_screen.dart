@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/week_calculator.dart';
 import '../../models/account_model.dart';
@@ -337,9 +338,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: 60,
         title: const Text(
           'Configuración',
-          style: TextStyle(fontWeight: FontWeight.w700),
+          style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: -0.3),
+        ),
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(height: 1),
         ),
       ),
       body: snapshotAsync.when(
@@ -714,10 +720,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   Money.format(globalInitialPreviewCents),
                   key: const ValueKey<String>('settings_global_balance_preview'),
                   style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: AppTheme.tabularNumbers,
                     color: globalInitialPreviewCents < 0
-                        ? const Color(0xFFB71C1C)
-                        : const Color(0xFF1B8A5A),
+                        ? AppTheme.expense
+                        : AppTheme.income,
                   ),
                 ),
               ],
@@ -916,10 +923,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     Text(
                       Money.format(globalInitialPreviewCents),
                       style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: AppTheme.tabularNumbers,
                         color: globalInitialPreviewCents < 0
-                            ? const Color(0xFFB71C1C)
-                            : const Color(0xFF1B8A5A),
+                            ? AppTheme.expense
+                            : AppTheme.income,
                       ),
                     ),
                   ],

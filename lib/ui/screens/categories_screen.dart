@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/category_icons.dart';
 import '../../core/utils/money.dart';
 import '../../models/concept_model.dart';
@@ -131,6 +132,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
         initialSubcategoryId: existing?.subcategoryId ?? parentSub.id,
         availableSubcategories: availableSubs,
         macroById: macroById,
+        allowBudget: parentMacro.type == MacroCategoryType.expense,
       ),
     );
     if (result == null || !mounted) return;
@@ -286,9 +288,14 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: 60,
         title: const Text(
           'Macro-categorías y conceptos',
-          style: TextStyle(fontWeight: FontWeight.w700),
+          style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: -0.3),
+        ),
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(height: 1),
         ),
         actions: <Widget>[
           Tooltip(
@@ -450,23 +457,29 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
         .toList()
       ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
 
-    return Card(
-      elevation: 0,
+    return Container(
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: macro.isArchived
-              ? theme.colorScheme.outlineVariant
-              : macroColor.withValues(alpha: 0.4),
-        ),
+      decoration: AppTheme.cardDecoration(
+        borderColor: macro.isArchived
+            ? AppTheme.borderSubtle
+            : macroColor.withValues(alpha: 0.35),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           // Nivel 1: Macro-categoría
           Container(
-            color: macroColor.withValues(alpha: macro.isArchived ? 0.04 : 0.1),
+            decoration: BoxDecoration(
+              color: macroColor.withValues(
+                alpha: macro.isArchived ? 0.04 : 0.08,
+              ),
+              border: Border(
+                left: BorderSide(
+                  color: macro.isArchived ? AppTheme.textMuted : macroColor,
+                  width: 4,
+                ),
+              ),
+            ),
             padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
             child: Row(
               children: <Widget>[
@@ -1256,12 +1269,14 @@ class _ConceptEditorDialog extends StatefulWidget {
     required this.initialSubcategoryId,
     required this.availableSubcategories,
     required this.macroById,
+    required this.allowBudget,
   });
 
   final ConceptModel? existing;
   final String initialSubcategoryId;
   final List<SubcategoryModel> availableSubcategories;
   final Map<String, MacroCategoryModel> macroById;
+  final bool allowBudget;
 
   @override
   State<_ConceptEditorDialog> createState() => _ConceptEditorDialogState();
@@ -1281,7 +1296,7 @@ class _ConceptEditorDialogState extends State<_ConceptEditorDialog> {
     final ex = widget.existing;
     _nameController = TextEditingController(text: ex?.name ?? '');
     _subcategoryId = widget.initialSubcategoryId;
-    _hasBudget = ex?.budgetCents != null;
+    _hasBudget = widget.allowBudget && ex?.budgetCents != null;
     _budgetPeriod = ex?.budgetPeriod ?? BudgetPeriod.monthly;
     _budgetController = TextEditingController(
       text: ex?.budgetCents != null ? Money.formatForInput(ex!.budgetCents!) : '',
@@ -1367,16 +1382,49 @@ class _ConceptEditorDialogState extends State<_ConceptEditorDialog> {
                       : null,
                 ),
                 const SizedBox(height: 12),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Definir presupuesto'),
-                  subtitle: const Text(
-                    'Resalta en ámbar cuando se supera el límite',
+                if (widget.allowBudget) ...<Widget>[
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Definir presupuesto'),
+                    subtitle: const Text(
+                      'Resalta en ámbar cuando se supera el límite',
+                    ),
+                    value: _hasBudget,
+                    onChanged: (v) => setState(() => _hasBudget = v),
                   ),
-                  value: _hasBudget,
-                  onChanged: (v) => setState(() => _hasBudget = v),
-                ),
-                if (_hasBudget) ...<Widget>[
+                ] else
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppTheme.incomeSoft,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: AppTheme.income.withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: const Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Icon(
+                          Icons.info_outline_rounded,
+                          size: 16,
+                          color: AppTheme.income,
+                        ),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Tras crear este concepto, registra sus pagos semanales, '
+                            'quincenales o mensuales con "+ Movimiento" en la matriz.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF065F46),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (widget.allowBudget && _hasBudget) ...<Widget>[
                   const SizedBox(height: 8),
                   TextFormField(
                     key: const ValueKey<String>('concept_dialog_budget'),

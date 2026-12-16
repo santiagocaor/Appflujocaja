@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/week_calculator.dart';
 import '../../providers/cashflow_providers.dart';
@@ -30,27 +31,109 @@ class CashflowMatrixScreen extends ConsumerWidget {
         selectedMonth.month == todayMonth.month;
 
     final theme = Theme.of(context);
+    final isWide = MediaQuery.sizeOf(context).width >= 820;
 
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: 56,
         titleSpacing: 16,
-        title: const Text(
-          'Flujo de Caja Semanal',
-          style: TextStyle(fontWeight: FontWeight.w700),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: <Color>[
+                    AppTheme.brandPrimary,
+                    AppTheme.brandPrimaryLight,
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(10),
+                boxShadow: const <BoxShadow>[
+                  BoxShadow(
+                    color: Color(0x260B3B4E),
+                    blurRadius: 8,
+                    offset: Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: const Icon(
+                Icons.account_balance_wallet_rounded,
+                color: Colors.white,
+                size: 18,
+              ),
+            ),
+            const SizedBox(width: 11),
+            Flexible(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  const Flexible(
+                    child: Text(
+                      'Flujo de Caja Semanal',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 18,
+                        letterSpacing: -0.35,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (isWide) ...<Widget>[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.brandPrimary.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: AppTheme.brandPrimary.withValues(alpha: 0.16),
+                        ),
+                      ),
+                      child: const Text(
+                        Money.currencyCode,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.brandPrimary,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ),
         actions: <Widget>[
           if (!isCurrentMonth)
             Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: TextButton.icon(
+              padding: const EdgeInsets.only(right: 6),
+              child: OutlinedButton.icon(
                 onPressed: () =>
                     ref.read(selectedMatrixMonthProvider.notifier).goToToday(),
-                icon: const Icon(Icons.today, size: 18),
+                icon: const Icon(Icons.today_rounded, size: 16),
                 label: const Text('Hoy'),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                ),
               ),
             ),
-          IconButton(
-            key: const ValueKey<String>('open_dashboard_button'),
+          _AppBarActionTile(
+            buttonKey: const ValueKey<String>('open_dashboard_button'),
+            tooltip: 'Dashboard y alertas',
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -61,12 +144,14 @@ class CashflowMatrixScreen extends ConsumerWidget {
             icon: Badge.count(
               isLabelVisible: alertCount > 0,
               count: alertCount,
-              child: const Icon(Icons.insights_outlined),
+              backgroundColor: AppTheme.expense,
+              child: const Icon(Icons.insights_rounded, size: 20),
             ),
-            tooltip: 'Dashboard y alertas',
           ),
-          IconButton(
-            key: const ValueKey<String>('open_categories_button'),
+          const SizedBox(width: 6),
+          _AppBarActionTile(
+            buttonKey: const ValueKey<String>('open_categories_button'),
+            tooltip: 'Macro-categorías y conceptos',
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -74,11 +159,12 @@ class CashflowMatrixScreen extends ConsumerWidget {
                 ),
               );
             },
-            icon: const Icon(Icons.account_tree_outlined),
-            tooltip: 'Macro-categorías y conceptos',
+            icon: const Icon(Icons.account_tree_outlined, size: 20),
           ),
-          IconButton(
-            key: const ValueKey<String>('open_settings_button'),
+          const SizedBox(width: 6),
+          _AppBarActionTile(
+            buttonKey: const ValueKey<String>('open_settings_button'),
+            tooltip: 'Configuración',
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -86,11 +172,14 @@ class CashflowMatrixScreen extends ConsumerWidget {
                 ),
               );
             },
-            icon: const Icon(Icons.settings_outlined),
-            tooltip: 'Configuración',
+            icon: const Icon(Icons.settings_outlined, size: 20),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 12),
         ],
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(height: 1),
+        ),
       ),
       floatingActionButton: matrixAsync.maybeWhen(
         data: (vm) => FloatingActionButton.extended(
@@ -98,7 +187,7 @@ class CashflowMatrixScreen extends ConsumerWidget {
             context: context,
             viewModel: vm,
           ),
-          icon: const Icon(Icons.add),
+          icon: const Icon(Icons.add_rounded),
           label: const Text('Movimiento'),
         ),
         orElse: () => null,
@@ -126,11 +215,63 @@ class CashflowMatrixScreen extends ConsumerWidget {
               onNext: () =>
                   ref.read(selectedMatrixMonthProvider.notifier).nextMonth(),
             ),
-            const Divider(height: 1),
-            Expanded(child: CashflowMatrixTable(viewModel: vm)),
+            Expanded(
+              child: Padding(
+                padding: isWide
+                    ? const EdgeInsets.fromLTRB(14, 8, 14, 6)
+                    : EdgeInsets.zero,
+                child: Container(
+                  clipBehavior: Clip.antiAlias,
+                  decoration: isWide
+                      ? AppTheme.cardDecoration(radius: 16)
+                      : const BoxDecoration(
+                          color: AppTheme.surfaceCard,
+                          border: Border(
+                            top: BorderSide(color: AppTheme.borderSubtle),
+                          ),
+                        ),
+                  child: CashflowMatrixTable(viewModel: vm),
+                ),
+              ),
+            ),
             _LegendFooter(startDate: vm.settings.startDate),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _AppBarActionTile extends StatelessWidget {
+  const _AppBarActionTile({
+    required this.buttonKey,
+    required this.tooltip,
+    required this.onPressed,
+    required this.icon,
+  });
+
+  final Key buttonKey;
+  final String tooltip;
+  final VoidCallback onPressed;
+  final Widget icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceSubtle,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: AppTheme.borderSubtle),
+      ),
+      child: IconButton(
+        key: buttonKey,
+        onPressed: onPressed,
+        icon: icon,
+        tooltip: tooltip,
+        padding: EdgeInsets.zero,
+        color: AppTheme.textPrimary,
       ),
     );
   }
@@ -152,35 +293,52 @@ class _MonthSelectorHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final isWide = MediaQuery.sizeOf(context).width >= 760;
 
-    final monthNavigation = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        IconButton.filledTonal(
-          onPressed: onPrevious,
-          icon: const Icon(Icons.chevron_left),
-          tooltip: 'Mes anterior',
-          visualDensity: VisualDensity.compact,
-        ),
-        const SizedBox(width: 12),
-        ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 160),
-          child: Text(
-            viewModel.month.title,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w700,
+    final monthNavigation = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceSubtle,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.borderSubtle),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          IconButton(
+            onPressed: onPrevious,
+            icon: const Icon(Icons.chevron_left_rounded, size: 20),
+            tooltip: 'Mes anterior',
+            visualDensity: VisualDensity.compact,
+            color: AppTheme.brandPrimary,
+          ),
+          const SizedBox(width: 6),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 148),
+            child: Text(
+              viewModel.month.title,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: AppTheme.textPrimary,
+                letterSpacing: -0.3,
+              ),
             ),
           ),
-        ),
-        const SizedBox(width: 12),
-        IconButton.filledTonal(
-          onPressed: onNext,
-          icon: const Icon(Icons.chevron_right),
-          tooltip: 'Mes siguiente',
-          visualDensity: VisualDensity.compact,
-        ),
-      ],
+          const SizedBox(width: 6),
+          IconButton(
+            onPressed: onNext,
+            icon: const Icon(Icons.chevron_right_rounded, size: 20),
+            tooltip: 'Mes siguiente',
+            visualDensity: VisualDensity.compact,
+            color: AppTheme.brandPrimary,
+          ),
+        ],
+      ),
     );
+
+    final isRealNeg = viewModel.realBalanceTodayCents < 0;
+    final isProjAlert =
+        viewModel.projectedEndOfMonthCents <
+        viewModel.settings.lowBalanceThresholdCents;
 
     final kpiChips = Wrap(
       spacing: 10,
@@ -188,33 +346,43 @@ class _MonthSelectorHeader extends StatelessWidget {
       alignment: isWide ? WrapAlignment.end : WrapAlignment.center,
       children: <Widget>[
         _KpiPill(
+          icon: Icons.verified_outlined,
           label: 'Saldo Real Hoy',
           value: Money.format(viewModel.realBalanceTodayCents),
-          valueColor: viewModel.realBalanceTodayCents < 0
-              ? const Color(0xFFB71C1C)
-              : const Color(0xFF1B8A5A),
+          accentColor: isRealNeg ? AppTheme.expense : AppTheme.income,
+          softBg: isRealNeg ? AppTheme.expenseSoft : AppTheme.incomeSoft,
         ),
         _KpiPill(
+          icon: isProjAlert
+              ? Icons.warning_amber_rounded
+              : Icons.trending_up_rounded,
           label: 'Proyectado Fin de Mes',
           value: Money.format(viewModel.projectedEndOfMonthCents),
-          valueColor:
-              viewModel.projectedEndOfMonthCents <
-                  viewModel.settings.lowBalanceThresholdCents
-              ? const Color(0xFFB71C1C)
-              : theme.colorScheme.primary,
+          accentColor: isProjAlert ? AppTheme.expense : AppTheme.brandPrimary,
+          softBg: isProjAlert
+              ? AppTheme.expenseSoft
+              : const Color(0xFFEFF6FA),
         ),
       ],
     );
 
     return Container(
       width: double.infinity,
-      color: theme.colorScheme.surface,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: const BoxDecoration(
+        color: AppTheme.surfaceCard,
+        border: Border(
+          bottom: BorderSide(color: AppTheme.borderSubtle),
+        ),
+      ),
+      padding: EdgeInsets.symmetric(
+        horizontal: 16,
+        vertical: isWide ? 8 : 8,
+      ),
       child: Wrap(
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
         spacing: 16,
-        runSpacing: 8,
+        runSpacing: 10,
         children: <Widget>[monthNavigation, kpiChips],
       ),
     );
@@ -223,42 +391,71 @@ class _MonthSelectorHeader extends StatelessWidget {
 
 class _KpiPill extends StatelessWidget {
   const _KpiPill({
+    required this.icon,
     required this.label,
     required this.value,
-    required this.valueColor,
+    required this.accentColor,
+    required this.softBg,
   });
 
+  final IconData icon;
   final String label;
   final String value;
-  final Color valueColor;
+  final Color accentColor;
+  final Color softBg;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.7),
-        ),
+        color: AppTheme.surfaceCard,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: accentColor.withValues(alpha: 0.22)),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x080F172A),
+            blurRadius: 8,
+            offset: Offset(0, 2),
+          ),
+        ],
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Text(
-            '$label: ',
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+          Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              color: softBg,
+              borderRadius: BorderRadius.circular(8),
             ),
+            child: Icon(icon, size: 15, color: accentColor),
           ),
-          Text(
-            value,
-            style: theme.textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: valueColor,
-            ),
+          const SizedBox(width: 9),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                label,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontSize: 10.5,
+                  color: AppTheme.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                value,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: accentColor,
+                  fontFeatures: AppTheme.tabularNumbers,
+                  letterSpacing: -0.2,
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -276,17 +473,15 @@ class _LegendFooter extends StatelessWidget {
     final theme = Theme.of(context);
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerLowest,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+      decoration: const BoxDecoration(
+        color: AppTheme.surfaceCard,
         border: Border(
-          top: BorderSide(
-            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.6),
-          ),
+          top: BorderSide(color: AppTheme.borderSubtle),
         ),
       ),
       child: Wrap(
-        spacing: 16,
+        spacing: 18,
         runSpacing: 4,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: <Widget>[
@@ -297,16 +492,16 @@ class _LegendFooter extends StatelessWidget {
                 width: 6,
                 height: 6,
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.65),
+                  color: AppTheme.brandAccent.withValues(alpha: 0.75),
                   shape: BoxShape.circle,
                 ),
               ),
-              const SizedBox(width: 5),
+              const SizedBox(width: 6),
               Text(
                 'Cursiva = incluye proyectados',
                 style: theme.textTheme.labelSmall?.copyWith(
                   fontStyle: FontStyle.italic,
-                  color: theme.colorScheme.onSurfaceVariant,
+                  color: AppTheme.textSecondary,
                 ),
               ),
             ],
@@ -314,13 +509,14 @@ class _LegendFooter extends StatelessWidget {
           Text(
             'Inicio: ${WeekCalculator.formatShortDate(startDate)}',
             style: theme.textTheme.labelSmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+              color: AppTheme.textSecondary,
+              fontWeight: FontWeight.w500,
             ),
           ),
           Text(
-            'Toca una celda para ver detalle o agregar',
+            'Toca una celda para ver detalle, confirmar o agregar',
             style: theme.textTheme.labelSmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+              color: AppTheme.textMuted,
             ),
           ),
         ],

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/category_icons.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/week_calculator.dart';
@@ -171,8 +172,9 @@ class CellDetailModalContent extends ConsumerWidget {
                   Text(
                     Money.format(cellData.totalCents),
                     style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w800,
                       color: accentColor,
+                      fontFeatures: AppTheme.tabularNumbers,
                     ),
                   ),
                   Text(
@@ -554,9 +556,10 @@ class _TransactionTile extends StatelessWidget {
               Text(
                 Money.format(transaction.amountCents),
                 style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w800,
                   fontStyle: isProjected ? FontStyle.italic : FontStyle.normal,
                   color: amountColor,
+                  fontFeatures: AppTheme.tabularNumbers,
                 ),
               ),
               const SizedBox(height: 2),

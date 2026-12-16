@@ -4,6 +4,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/category_icons.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/week_calculator.dart';
@@ -13,12 +14,7 @@ import '../../models/transaction_model.dart';
 import '../../providers/cashflow_providers.dart';
 import '../../providers/dashboard_providers.dart';
 
-/// Pantalla de Dashboard (Fase 4):
-/// - KPIs financieros y saldos por cuenta.
-/// - Gráficos con `fl_chart`: evolución de saldo semanal, ingresos vs gastos
-///   y distribución de gastos por Macro-categoría.
-/// - Alertas accionables: proyectados vencidos (confirmar en 1 toque),
-///   semanas bajo umbral mínimo y presupuestos semanales/mensuales.
+/// Pantalla de Dashboard (Fase 4) con estética fintech ejecutiva.
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
 
@@ -35,22 +31,33 @@ class DashboardScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: 60,
         title: const Text(
           'Dashboard',
-          style: TextStyle(fontWeight: FontWeight.w700),
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.3,
+          ),
         ),
         actions: <Widget>[
           if (!isCurrentMonth)
             Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: TextButton.icon(
+              padding: const EdgeInsets.only(right: 12),
+              child: OutlinedButton.icon(
                 onPressed: () =>
                     ref.read(selectedMatrixMonthProvider.notifier).goToToday(),
-                icon: const Icon(Icons.today, size: 18),
+                icon: const Icon(Icons.today_rounded, size: 16),
                 label: const Text('Hoy'),
+                style: OutlinedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
               ),
             ),
         ],
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(height: 1),
+        ),
       ),
       body: dashboardAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -76,13 +83,12 @@ class DashboardScreen extends ConsumerWidget {
               onNext: () =>
                   ref.read(selectedMatrixMonthProvider.notifier).nextMonth(),
             ),
-            const Divider(height: 1),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final isWide = constraints.maxWidth >= 900;
                   return SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+                    padding: const EdgeInsets.fromLTRB(16, 18, 16, 36),
                     child: Center(
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 1120),
@@ -90,9 +96,7 @@ class DashboardScreen extends ConsumerWidget {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: <Widget>[
                             _KpiGrid(viewModel: vm),
-                            const SizedBox(height: 16),
-
-                            // Centro de alertas accionables
+                            const SizedBox(height: 18),
                             _AlertsSection(
                               viewModel: vm,
                               onConfirmOverdue: (tx) async {
@@ -105,19 +109,14 @@ class DashboardScreen extends ConsumerWidget {
                                       content: Text(
                                         '"${tx.description}" marcado como Realizado',
                                       ),
-                                      behavior: SnackBarBehavior.floating,
                                     ),
                                   );
                                 }
                               },
                             ),
-                            const SizedBox(height: 16),
-
-                            // Gráfica de evolución de Saldo Final semanal
+                            const SizedBox(height: 18),
                             _BalanceTrendChartCard(viewModel: vm),
-                            const SizedBox(height: 16),
-
-                            // Gráficos de Barras + Dona (lado a lado en escritorio)
+                            const SizedBox(height: 18),
                             if (isWide)
                               Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -128,7 +127,7 @@ class DashboardScreen extends ConsumerWidget {
                                       viewModel: vm,
                                     ),
                                   ),
-                                  const SizedBox(width: 16),
+                                  const SizedBox(width: 18),
                                   Expanded(
                                     flex: 5,
                                     child: _ExpenseMacroPieCard(viewModel: vm),
@@ -137,12 +136,10 @@ class DashboardScreen extends ConsumerWidget {
                               )
                             else ...<Widget>[
                               _IncomeExpenseBarChartCard(viewModel: vm),
-                              const SizedBox(height: 16),
+                              const SizedBox(height: 18),
                               _ExpenseMacroPieCard(viewModel: vm),
                             ],
-                            const SizedBox(height: 16),
-
-                            // Desglose por cuenta
+                            const SizedBox(height: 18),
                             _AccountsSummaryCard(viewModel: vm),
                           ],
                         ),
@@ -177,7 +174,10 @@ class _DashboardMonthBar extends StatelessWidget {
     final theme = Theme.of(context);
     return Container(
       width: double.infinity,
-      color: theme.colorScheme.surface,
+      decoration: const BoxDecoration(
+        color: AppTheme.surfaceCard,
+        border: Border(bottom: BorderSide(color: AppTheme.borderSubtle)),
+      ),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Center(
         child: ConstrainedBox(
@@ -188,45 +188,62 @@ class _DashboardMonthBar extends StatelessWidget {
             spacing: 12,
             runSpacing: 8,
             children: <Widget>[
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  IconButton.filledTonal(
-                    onPressed: onPrevious,
-                    icon: const Icon(Icons.chevron_left),
-                    tooltip: 'Mes anterior',
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  const SizedBox(width: 12),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(minWidth: 150),
-                    child: Text(
-                      title,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppTheme.surfaceSubtle,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppTheme.borderSubtle),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    IconButton(
+                      onPressed: onPrevious,
+                      icon: const Icon(Icons.chevron_left_rounded, size: 20),
+                      tooltip: 'Mes anterior',
+                      visualDensity: VisualDensity.compact,
+                      color: AppTheme.brandPrimary,
+                    ),
+                    const SizedBox(width: 6),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 148),
+                      child: Text(
+                        title,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.3,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  IconButton.filledTonal(
-                    onPressed: onNext,
-                    icon: const Icon(Icons.chevron_right),
-                    tooltip: 'Mes siguiente',
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ],
+                    const SizedBox(width: 6),
+                    IconButton(
+                      onPressed: onNext,
+                      icon: const Icon(Icons.chevron_right_rounded, size: 20),
+                      tooltip: 'Mes siguiente',
+                      visualDensity: VisualDensity.compact,
+                      color: AppTheme.brandPrimary,
+                    ),
+                  ],
+                ),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
-                  vertical: 6,
+                  vertical: 7,
                 ),
                 decoration: BoxDecoration(
                   color: criticalAlertCount > 0
-                      ? const Color(0xFFFFF3E0)
-                      : const Color(0xFFE8F5E9),
-                  borderRadius: BorderRadius.circular(20),
+                      ? AppTheme.warningSoft
+                      : AppTheme.incomeSoft,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: (criticalAlertCount > 0
+                            ? AppTheme.warning
+                            : AppTheme.income)
+                        .withValues(alpha: 0.35),
+                  ),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -234,11 +251,11 @@ class _DashboardMonthBar extends StatelessWidget {
                     Icon(
                       criticalAlertCount > 0
                           ? Icons.notifications_active_outlined
-                          : Icons.check_circle_outline,
-                      size: 16,
+                          : Icons.verified_outlined,
+                      size: 15,
                       color: criticalAlertCount > 0
-                          ? const Color(0xFFE65100)
-                          : const Color(0xFF1B8A5A),
+                          ? const Color(0xFFB45309)
+                          : AppTheme.income,
                     ),
                     const SizedBox(width: 6),
                     Text(
@@ -248,8 +265,8 @@ class _DashboardMonthBar extends StatelessWidget {
                       style: theme.textTheme.labelMedium?.copyWith(
                         fontWeight: FontWeight.w700,
                         color: criticalAlertCount > 0
-                            ? const Color(0xFFE65100)
-                            : const Color(0xFF1B8A5A),
+                            ? const Color(0xFFB45309)
+                            : AppTheme.income,
                       ),
                     ),
                   ],
@@ -270,7 +287,6 @@ class _KpiGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final threshold = viewModel.settings.lowBalanceThresholdCents;
     final cards = <Widget>[
       _KpiCard(
@@ -278,30 +294,37 @@ class _KpiGrid extends StatelessWidget {
         label: 'Saldo Real Hoy',
         value: Money.format(viewModel.realBalanceTodayCents),
         subtitle: 'Solo movimientos realizados',
-        icon: Icons.account_balance_wallet_outlined,
+        icon: Icons.account_balance_wallet_rounded,
         accentColor: viewModel.realBalanceTodayCents < 0
-            ? const Color(0xFFB71C1C)
-            : const Color(0xFF1B8A5A),
+            ? AppTheme.expense
+            : AppTheme.income,
+        softBg: viewModel.realBalanceTodayCents < 0
+            ? AppTheme.expenseSoft
+            : AppTheme.incomeSoft,
       ),
       _KpiCard(
         key: const ValueKey<String>('kpi_projected_eom'),
         label: 'Proyectado Fin de Mes',
         value: Money.format(viewModel.projectedEndOfMonthCents),
         subtitle: viewModel.projectedEndOfMonthCents < threshold
-            ? 'Por debajo del umbral (${Money.format(threshold)})'
+            ? 'Bajo umbral (${Money.format(threshold)})'
             : 'Cierre de ${viewModel.month.title}',
-        icon: Icons.trending_up,
+        icon: Icons.trending_up_rounded,
         accentColor: viewModel.projectedEndOfMonthCents < threshold
-            ? const Color(0xFFB71C1C)
-            : theme.colorScheme.primary,
+            ? AppTheme.expense
+            : AppTheme.brandPrimary,
+        softBg: viewModel.projectedEndOfMonthCents < threshold
+            ? AppTheme.expenseSoft
+            : const Color(0xFFEFF6FA),
       ),
       _KpiCard(
         key: const ValueKey<String>('kpi_month_income'),
         label: 'Ingresos del Mes',
         value: Money.format(viewModel.monthIncomeCents),
         subtitle: '${viewModel.monthWeeklyBars.length} semanas del mes',
-        icon: Icons.arrow_downward,
-        accentColor: const Color(0xFF1B8A5A),
+        icon: Icons.south_west_rounded,
+        accentColor: AppTheme.income,
+        softBg: AppTheme.incomeSoft,
       ),
       _KpiCard(
         key: const ValueKey<String>('kpi_month_expense'),
@@ -309,15 +332,16 @@ class _KpiGrid extends StatelessWidget {
         value: Money.format(viewModel.monthExpenseCents),
         subtitle:
             'Flujo neto: ${Money.format(viewModel.monthNetFlowCents, showPlusSign: true)}',
-        icon: Icons.arrow_upward,
-        accentColor: const Color(0xFFC62828),
+        icon: Icons.north_east_rounded,
+        accentColor: AppTheme.expense,
+        softBg: AppTheme.expenseSoft,
       ),
     ];
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final cols = constraints.maxWidth >= 840 ? 4 : 2;
-        const spacing = 12.0;
+        const spacing = 14.0;
         final itemWidth = (constraints.maxWidth - spacing * (cols - 1)) / cols;
         return Wrap(
           spacing: spacing,
@@ -339,6 +363,7 @@ class _KpiCard extends StatelessWidget {
     required this.subtitle,
     required this.icon,
     required this.accentColor,
+    required this.softBg,
   });
 
   final String label;
@@ -346,69 +371,77 @@ class _KpiCard extends StatelessWidget {
   final String subtitle;
   final IconData icon;
   final Color accentColor;
+  final Color softBg;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.75),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Row(
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: AppTheme.cardDecoration(radius: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Container(
+            height: 3.5,
+            color: accentColor.withValues(alpha: 0.85),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(15, 13, 15, 15),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: accentColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(icon, size: 16, color: accentColor),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
+                Row(
+                  children: <Widget>[
+                    Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: softBg,
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Icon(icon, size: 16, color: accentColor),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        label,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: AppTheme.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  value,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: accentColor,
+                    fontFeatures: AppTheme.tabularNumbers,
+                    letterSpacing: -0.5,
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  subtitle,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: AppTheme.textSecondary,
+                    fontFeatures: AppTheme.tabularNumbers,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),
-            const SizedBox(height: 10),
-            Text(
-              value,
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: accentColor,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              subtitle,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -432,48 +465,50 @@ class _AlertsSection extends StatelessWidget {
         viewModel.budgetAlerts.isNotEmpty;
 
     if (!hasAny) {
-      return Card(
-        elevation: 0,
-        margin: EdgeInsets.zero,
-        color: const Color(0xFFE8F5E9),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(
-            color: const Color(0xFF1B8A5A).withValues(alpha: 0.35),
-          ),
+      return Container(
+        decoration: AppTheme.cardDecoration(
+          color: AppTheme.incomeSoft,
+          borderColor: AppTheme.income.withValues(alpha: 0.3),
+          elevated: false,
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: <Widget>[
-              const Icon(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: <Widget>[
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: AppTheme.income.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: const Icon(
                 Icons.verified_outlined,
-                color: Color(0xFF1B8A5A),
-                size: 24,
+                color: AppTheme.income,
+                size: 20,
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      'Todo bajo control',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF1B5E20),
-                      ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    'Todo bajo control',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF065F46),
                     ),
-                    Text(
-                      'No tienes proyectados vencidos, semanas bajo el umbral ni presupuestos excedidos en este período.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: const Color(0xFF2E7D32),
-                      ),
+                  ),
+                  Text(
+                    'No tienes proyectados vencidos, semanas bajo el umbral ni presupuestos excedidos en este período.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: const Color(0xFF047857),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       );
     }
@@ -486,14 +521,14 @@ class _AlertsSection extends StatelessWidget {
             items: viewModel.overdueProjected,
             onConfirm: onConfirmOverdue,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
         ],
         if (viewModel.lowBalanceAlerts.isNotEmpty) ...<Widget>[
           _LowBalanceAlertsCard(
             alerts: viewModel.lowBalanceAlerts,
             thresholdCents: viewModel.settings.lowBalanceThresholdCents,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
         ],
         if (viewModel.budgetAlerts.isNotEmpty)
           _BudgetAlertsCard(alerts: viewModel.budgetAlerts),
@@ -514,54 +549,59 @@ class _OverdueProjectedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
+    return Container(
       key: const ValueKey<String>('overdue_projected_card'),
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: const Color(0xFFE65100).withValues(alpha: 0.45),
-        ),
+      decoration: AppTheme.cardDecoration(
+        borderColor: AppTheme.warning.withValues(alpha: 0.45),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                const Icon(
-                  Icons.schedule,
-                  color: Color(0xFFE65100),
-                  size: 20,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: AppTheme.warningSoft,
+                  borderRadius: BorderRadius.circular(9),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Proyectados vencidos (${items.length})',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFFBF360C),
-                    ),
-                  ),
+                child: const Icon(
+                  Icons.schedule_rounded,
+                  color: AppTheme.warning,
+                  size: 18,
                 ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Movimientos proyectados con fecha anterior a hoy pendientes de confirmar como realizados.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
               ),
-            ),
-            const SizedBox(height: 12),
-            for (var i = 0; i < items.length; i++) ...<Widget>[
-              _buildRow(context, theme, items[i]),
-              if (i < items.length - 1) const Divider(height: 14),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'Proyectados vencidos (${items.length})',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFFB45309),
+                      ),
+                    ),
+                    Text(
+                      'Movimientos con fecha anterior a hoy pendientes de confirmar como realizados.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
             ],
+          ),
+          const SizedBox(height: 14),
+          const Divider(height: 1),
+          const SizedBox(height: 10),
+          for (var i = 0; i < items.length; i++) ...<Widget>[
+            _buildRow(context, theme, items[i]),
+            if (i < items.length - 1) const Divider(height: 16),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -573,9 +613,9 @@ class _OverdueProjectedCard extends StatelessWidget {
   ) {
     final tx = item.transaction;
     final amountColor = switch (tx.type) {
-      TransactionType.income => const Color(0xFF1B8A5A),
-      TransactionType.expense => const Color(0xFFC62828),
-      TransactionType.transfer => theme.colorScheme.secondary,
+      TransactionType.income => AppTheme.income,
+      TransactionType.expense => AppTheme.expense,
+      TransactionType.transfer => AppTheme.transfer,
     };
 
     return Row(
@@ -588,7 +628,7 @@ class _OverdueProjectedCard extends StatelessWidget {
               Text(
                 tx.description,
                 style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: 2),
@@ -597,7 +637,7 @@ class _OverdueProjectedCard extends StatelessWidget {
                 '(hace ${item.daysOverdue} día${item.daysOverdue == 1 ? '' : 's'}) · '
                 '${item.hierarchyLabel} · ${item.accountLabel}',
                 style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+                  color: AppTheme.textSecondary,
                 ),
               ),
             ],
@@ -607,17 +647,20 @@ class _OverdueProjectedCard extends StatelessWidget {
         Text(
           Money.format(tx.amountCents),
           style: theme.textTheme.bodyMedium?.copyWith(
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w800,
             color: amountColor,
+            fontFeatures: AppTheme.tabularNumbers,
           ),
         ),
-        const SizedBox(width: 10),
-        FilledButton.tonalIcon(
+        const SizedBox(width: 12),
+        FilledButton.icon(
           key: ValueKey<String>('confirm_overdue_${tx.id}'),
           onPressed: () => onConfirm(tx),
-          icon: const Icon(Icons.check, size: 16),
+          icon: const Icon(Icons.check_rounded, size: 16),
           label: const Text('Confirmar'),
           style: FilledButton.styleFrom(
+            backgroundColor: AppTheme.income,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             visualDensity: VisualDensity.compact,
           ),
         ),
@@ -638,90 +681,97 @@ class _LowBalanceAlertsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
+    return Container(
       key: const ValueKey<String>('low_balance_alerts_card'),
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      color: const Color(0xFFFDECEC),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: const Color(0xFFB71C1C).withValues(alpha: 0.35),
-        ),
+      decoration: AppTheme.cardDecoration(
+        color: AppTheme.expenseSoft,
+        borderColor: AppTheme.expense.withValues(alpha: 0.3),
+        elevated: false,
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                const Icon(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: AppTheme.expense.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const Icon(
                   Icons.warning_rounded,
-                  color: Color(0xFFB71C1C),
-                  size: 20,
+                  color: AppTheme.expense,
+                  size: 18,
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Alertas de saldo bajo (${alerts.length} semana${alerts.length == 1 ? '' : 's'})',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFFB71C1C),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Semanas donde el Saldo Final proyectado cae por debajo de tu umbral mínimo (${Money.format(thresholdCents)}).',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: const Color(0xFF7F1D1D),
               ),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: alerts.map((alert) {
-                return Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.85),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: const Color(0xFFB71C1C).withValues(alpha: 0.3),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'Alertas de saldo bajo (${alerts.length} semana${alerts.length == 1 ? '' : 's'})',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.expense,
+                      ),
                     ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
-                        alert.week.formatHeaderRange(),
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF7F1D1D),
-                        ),
+                    Text(
+                      'Semanas donde el Saldo Final proyectado cae bajo el umbral (${Money.format(thresholdCents)}).',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: const Color(0xFF7F1D1D),
                       ),
-                      Text(
-                        'Saldo: ${Money.format(alert.closingBalanceCents)}',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFFB71C1C),
-                        ),
-                      ),
-                    ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: alerts.map((alert) {
+              return Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: AppTheme.expense.withValues(alpha: 0.25),
                   ),
-                );
-              }).toList(),
-            ),
-          ],
-        ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      alert.week.formatHeaderRange(),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                    Text(
+                      'Saldo: ${Money.format(alert.closingBalanceCents)}',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.expense,
+                        fontFeatures: AppTheme.tabularNumbers,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
+        ],
       ),
     );
   }
@@ -736,49 +786,50 @@ class _BudgetAlertsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final exceededCount = alerts.where((a) => a.isExceeded).length;
-    return Card(
+    return Container(
       key: const ValueKey<String>('budget_alerts_card'),
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: const Color(0xFFEF6C00).withValues(alpha: 0.45),
-        ),
+      decoration: AppTheme.cardDecoration(
+        borderColor: AppTheme.warning.withValues(alpha: 0.4),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                const Icon(
-                  Icons.warning_amber_rounded,
-                  color: Color(0xFFEF6C00),
-                  size: 20,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: AppTheme.warningSoft,
+                  borderRadius: BorderRadius.circular(9),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    exceededCount > 0
-                        ? 'Alertas de presupuesto ($exceededCount excedido${exceededCount == 1 ? '' : 's'})'
-                        : 'Seguimiento de presupuestos (${alerts.length} cerca del límite)',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFFB26A00),
-                    ),
+                child: const Icon(
+                  Icons.warning_amber_rounded,
+                  color: AppTheme.warning,
+                  size: 18,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  exceededCount > 0
+                      ? 'Alertas de presupuesto ($exceededCount excedido${exceededCount == 1 ? '' : 's'})'
+                      : 'Seguimiento de presupuestos (${alerts.length} cerca del límite)',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFFB45309),
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            for (var i = 0; i < alerts.length; i++) ...<Widget>[
-              _buildBudgetItem(theme, alerts[i]),
-              if (i < alerts.length - 1) const SizedBox(height: 12),
+              ),
             ],
+          ),
+          const SizedBox(height: 14),
+          for (var i = 0; i < alerts.length; i++) ...<Widget>[
+            _buildBudgetItem(theme, alerts[i]),
+            if (i < alerts.length - 1) const SizedBox(height: 12),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -787,23 +838,19 @@ class _BudgetAlertsCard extends StatelessWidget {
     final pct = (item.ratio * 100).round();
     final progressValue = item.ratio.clamp(0.0, 1.0);
     final isExceeded = item.isExceeded;
-    final barColor = isExceeded
-        ? const Color(0xFFEF6C00)
-        : const Color(0xFFF9A825);
+    final barColor = isExceeded ? AppTheme.warning : const Color(0xFFF59E0B);
 
     final periodLabel = item.period == BudgetPeriod.weekly && item.week != null
         ? 'Semanal (${item.week!.formatHeaderRange()})'
         : 'Mensual';
 
     return Container(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isExceeded
-            ? const Color(0xFFFFF8E1)
-            : theme.colorScheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(10),
+        color: isExceeded ? AppTheme.warningSoft : AppTheme.surfaceSubtle,
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: barColor.withValues(alpha: isExceeded ? 0.5 : 0.3),
+          color: barColor.withValues(alpha: isExceeded ? 0.45 : 0.25),
         ),
       ),
       child: Column(
@@ -824,38 +871,37 @@ class _BudgetAlertsCard extends StatelessWidget {
                     Text(
                       '${item.macroCategory.name} › ${item.subcategory.name} · $periodLabel',
                       style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                        color: AppTheme.textSecondary,
                       ),
                     ),
                   ],
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
                 decoration: BoxDecoration(
                   color: barColor.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
                   isExceeded ? 'Excedido ($pct%)' : '$pct% usado',
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: isExceeded
-                        ? const Color(0xFFB26A00)
-                        : const Color(0xFF8D6E00),
+                    color: Color(0xFF92400E),
+                    fontFeatures: AppTheme.tabularNumbers,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 9),
           ClipRRect(
             borderRadius: BorderRadius.circular(6),
             child: LinearProgressIndicator(
               value: progressValue,
               minHeight: 7,
-              backgroundColor: theme.colorScheme.surfaceContainerHighest,
+              backgroundColor: AppTheme.borderSubtle,
               valueColor: AlwaysStoppedAnimation<Color>(barColor),
             ),
           ),
@@ -866,13 +912,16 @@ class _BudgetAlertsCard extends StatelessWidget {
               Text(
                 'Ejecutado: ${Money.format(item.spentCents)}',
                 style: theme.textTheme.labelSmall?.copyWith(
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.textPrimary,
+                  fontFeatures: AppTheme.tabularNumbers,
                 ),
               ),
               Text(
                 'Límite: ${Money.format(item.budgetCents)}',
                 style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+                  color: AppTheme.textSecondary,
+                  fontFeatures: AppTheme.tabularNumbers,
                 ),
               ),
             ],
@@ -894,68 +943,83 @@ class _BalanceTrendChartCard extends StatelessWidget {
     final points = viewModel.balanceTrendPoints;
     final threshold = viewModel.settings.lowBalanceThresholdCents.toDouble();
 
-    return Card(
+    return Container(
       key: const ValueKey<String>('balance_trend_chart_card'),
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.75),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Icon(
-                  Icons.show_chart,
-                  color: theme.colorScheme.primary,
-                  size: 20,
+      decoration: AppTheme.cardDecoration(radius: 16),
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: AppTheme.brandPrimary.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(9),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Evolución del Saldo Final semanal',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+                child: const Icon(
+                  Icons.show_chart_rounded,
+                  color: AppTheme.brandPrimary,
+                  size: 18,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'Evolución del Saldo Final semanal',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
+                    Text(
+                      'Mes seleccionado + 4 semanas futuras (puntos rojos = bajo umbral).',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.expenseSoft,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: AppTheme.expense.withValues(alpha: 0.25),
                   ),
                 ),
-                Text(
+                child: Text(
                   'Umbral: ${Money.format(viewModel.settings.lowBalanceThresholdCents)}',
                   style: theme.textTheme.labelSmall?.copyWith(
-                    color: const Color(0xFFB71C1C),
-                    fontWeight: FontWeight.w600,
+                    color: AppTheme.expense,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: AppTheme.tabularNumbers,
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Proyección semanal del mes seleccionado más las próximas 4 semanas (puntos rojos = bajo el umbral).',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
               ),
-            ),
-            const SizedBox(height: 18),
-            if (points.isEmpty)
-              const SizedBox(
-                height: 180,
-                child: Center(
-                  child: Text('Sin semanas posteriores a la fecha de inicio'),
-                ),
-              )
-            else
-              SizedBox(
-                height: 230,
-                child: _buildLineChart(theme, points, threshold),
+            ],
+          ),
+          const SizedBox(height: 20),
+          if (points.isEmpty)
+            const SizedBox(
+              height: 180,
+              child: Center(
+                child: Text('Sin semanas posteriores a la fecha de inicio'),
               ),
-          ],
-        ),
+            )
+          else
+            SizedBox(
+              height: 235,
+              child: _buildLineChart(theme, points, threshold),
+            ),
+        ],
       ),
     );
   }
@@ -972,7 +1036,7 @@ class _BalanceTrendChartCard extends StatelessWidget {
     var minY = values.reduce(math.min);
     var maxY = values.reduce(math.max);
     final span = (maxY - minY).abs();
-    final pad = span == 0 ? 10000000.0 : span * 0.18;
+    final pad = span == 0 ? 100000.0 : span * 0.18;
     minY -= pad;
     maxY += pad;
 
@@ -990,8 +1054,8 @@ class _BalanceTrendChartCard extends StatelessWidget {
         gridData: FlGridData(
           show: true,
           drawVerticalLine: false,
-          getDrawingHorizontalLine: (_) => FlLine(
-            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
+          getDrawingHorizontalLine: (_) => const FlLine(
+            color: AppTheme.borderSubtle,
             strokeWidth: 1,
           ),
         ),
@@ -1000,7 +1064,7 @@ class _BalanceTrendChartCard extends StatelessWidget {
           horizontalLines: <HorizontalLine>[
             HorizontalLine(
               y: threshold,
-              color: const Color(0xFFB71C1C).withValues(alpha: 0.75),
+              color: AppTheme.expense.withValues(alpha: 0.7),
               strokeWidth: 1.5,
               dashArray: <int>[6, 4],
             ),
@@ -1016,7 +1080,7 @@ class _BalanceTrendChartCard extends StatelessWidget {
           leftTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
-              reservedSize: 60,
+              reservedSize: 66,
               getTitlesWidget: (value, meta) {
                 if (value == meta.min || value == meta.max) {
                   return const SizedBox.shrink();
@@ -1026,7 +1090,8 @@ class _BalanceTrendChartCard extends StatelessWidget {
                   child: Text(
                     Money.formatCompact(value.round()),
                     style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+                      color: AppTheme.textSecondary,
+                      fontFeatures: AppTheme.tabularNumbers,
                     ),
                   ),
                 );
@@ -1054,8 +1119,8 @@ class _BalanceTrendChartCard extends StatelessWidget {
                           ? FontWeight.w700
                           : FontWeight.w400,
                       color: points[idx].isBelowThreshold
-                          ? const Color(0xFFB71C1C)
-                          : theme.colorScheme.onSurfaceVariant,
+                          ? AppTheme.expense
+                          : AppTheme.textSecondary,
                     ),
                   ),
                 );
@@ -1065,16 +1130,17 @@ class _BalanceTrendChartCard extends StatelessWidget {
         ),
         lineTouchData: LineTouchData(
           touchTooltipData: LineTouchTooltipData(
-            getTooltipColor: (_) => theme.colorScheme.inverseSurface,
+            getTooltipColor: (_) => AppTheme.textPrimary,
             getTooltipItems: (touchedSpots) => touchedSpots.map((spot) {
               final idx = spot.x.round().clamp(0, points.length - 1);
               final pt = points[idx];
               return LineTooltipItem(
                 '${pt.week.formatHeaderRange()}\n${Money.format(pt.closingBalanceCents)}',
-                TextStyle(
-                  color: theme.colorScheme.onInverseSurface,
+                const TextStyle(
+                  color: Colors.white,
                   fontWeight: FontWeight.w700,
                   fontSize: 12,
+                  fontFeatures: AppTheme.tabularNumbers,
                 ),
               );
             }).toList(),
@@ -1085,11 +1151,18 @@ class _BalanceTrendChartCard extends StatelessWidget {
             spots: spots,
             isCurved: true,
             preventCurveOverShooting: true,
-            color: theme.colorScheme.primary,
+            color: AppTheme.brandPrimary,
             barWidth: 3,
             belowBarData: BarAreaData(
               show: true,
-              color: theme.colorScheme.primary.withValues(alpha: 0.1),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: <Color>[
+                  AppTheme.brandPrimary.withValues(alpha: 0.18),
+                  AppTheme.brandPrimary.withValues(alpha: 0.01),
+                ],
+              ),
             ),
             dotData: FlDotData(
               show: true,
@@ -1097,9 +1170,7 @@ class _BalanceTrendChartCard extends StatelessWidget {
                 final isBelow = points[index].isBelowThreshold;
                 return FlDotCirclePainter(
                   radius: isBelow ? 5.5 : 4,
-                  color: isBelow
-                      ? const Color(0xFFB71C1C)
-                      : theme.colorScheme.primary,
+                  color: isBelow ? AppTheme.expense : AppTheme.brandPrimary,
                   strokeWidth: 2,
                   strokeColor: Colors.white,
                 );
@@ -1126,167 +1197,166 @@ class _IncomeExpenseBarChartCard extends StatelessWidget {
       maxValue = math.max(maxValue, b.incomeCents.toDouble());
       maxValue = math.max(maxValue, b.expenseCents.toDouble());
     }
-    final maxY = maxValue == 0 ? 10000000.0 : maxValue * 1.18;
+    final maxY = maxValue == 0 ? 100000.0 : maxValue * 1.18;
 
-    return Card(
+    return Container(
       key: const ValueKey<String>('income_expense_bar_chart_card'),
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.75),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Icon(
+      decoration: AppTheme.cardDecoration(radius: 16),
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: AppTheme.brandPrimary.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const Icon(
                   Icons.bar_chart_rounded,
-                  color: theme.colorScheme.primary,
-                  size: 20,
+                  color: AppTheme.brandPrimary,
+                  size: 18,
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Ingresos vs Gastos por semana',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Ingresos vs Gastos por semana',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            const Wrap(
-              spacing: 14,
-              children: <Widget>[
-                _ChartLegendDot(color: Color(0xFF1B8A5A), label: 'Ingresos'),
-                _ChartLegendDot(color: Color(0xFFC62828), label: 'Gastos'),
-              ],
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              height: 220,
-              child: BarChart(
-                BarChartData(
-                  maxY: maxY,
-                  minY: 0,
-                  gridData: FlGridData(
-                    show: true,
-                    drawVerticalLine: false,
-                    getDrawingHorizontalLine: (_) => FlLine(
-                      color: theme.colorScheme.outlineVariant.withValues(
-                        alpha: 0.45,
-                      ),
-                      strokeWidth: 1,
-                    ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          const Wrap(
+            spacing: 14,
+            children: <Widget>[
+              _ChartLegendDot(color: AppTheme.income, label: 'Ingresos'),
+              _ChartLegendDot(color: AppTheme.expense, label: 'Gastos'),
+            ],
+          ),
+          const SizedBox(height: 18),
+          SizedBox(
+            height: 225,
+            child: BarChart(
+              BarChartData(
+                maxY: maxY,
+                minY: 0,
+                gridData: FlGridData(
+                  show: true,
+                  drawVerticalLine: false,
+                  getDrawingHorizontalLine: (_) => const FlLine(
+                    color: AppTheme.borderSubtle,
+                    strokeWidth: 1,
                   ),
-                  borderData: FlBorderData(show: false),
-                  titlesData: FlTitlesData(
-                    topTitles: const AxisTitles(
-                      sideTitles: SideTitles(showTitles: false),
-                    ),
-                    rightTitles: const AxisTitles(
-                      sideTitles: SideTitles(showTitles: false),
-                    ),
-                    leftTitles: AxisTitles(
-                      sideTitles: SideTitles(
-                        showTitles: true,
-                        reservedSize: 56,
-                        getTitlesWidget: (value, meta) {
-                          if (value == meta.max) {
-                            return const SizedBox.shrink();
-                          }
-                          return SideTitleWidget(
-                            meta: meta,
-                            child: Text(
-                              Money.formatCompact(value.round()),
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    bottomTitles: AxisTitles(
-                      sideTitles: SideTitles(
-                        showTitles: true,
-                        reservedSize: 30,
-                        getTitlesWidget: (value, meta) {
-                          final idx = value.round();
-                          if (idx < 0 || idx >= bars.length) {
-                            return const SizedBox.shrink();
-                          }
-                          return SideTitleWidget(
-                            meta: meta,
-                            child: Text(
-                              'Sem ${bars[idx].week.weekIndexInMonth}',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                fontWeight: FontWeight.w600,
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
+                ),
+                borderData: FlBorderData(show: false),
+                titlesData: FlTitlesData(
+                  topTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
                   ),
-                  barTouchData: BarTouchData(
-                    touchTooltipData: BarTouchTooltipData(
-                      getTooltipColor: (_) => theme.colorScheme.inverseSurface,
-                      getTooltipItem: (group, groupIndex, rod, rodIndex) {
-                        final pt = bars[groupIndex];
-                        final label = rodIndex == 0 ? 'Ingresos' : 'Gastos';
-                        final cents = rodIndex == 0
-                            ? pt.incomeCents
-                            : pt.expenseCents;
-                        return BarTooltipItem(
-                          '${pt.week.formatHeaderRange()}\n$label: ${Money.format(cents)}',
-                          TextStyle(
-                            color: theme.colorScheme.onInverseSurface,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
+                  rightTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                  leftTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 62,
+                      getTitlesWidget: (value, meta) {
+                        if (value == meta.max) {
+                          return const SizedBox.shrink();
+                        }
+                        return SideTitleWidget(
+                          meta: meta,
+                          child: Text(
+                            Money.formatCompact(value.round()),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: AppTheme.textSecondary,
+                              fontFeatures: AppTheme.tabularNumbers,
+                            ),
                           ),
                         );
                       },
                     ),
                   ),
-                  barGroups: <BarChartGroupData>[
-                    for (var i = 0; i < bars.length; i++)
-                      BarChartGroupData(
-                        x: i,
-                        barsSpace: 4,
-                        barRods: <BarChartRodData>[
-                          BarChartRodData(
-                            toY: bars[i].incomeCents.toDouble(),
-                            color: const Color(0xFF1B8A5A),
-                            width: 14,
-                            borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(4),
+                  bottomTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 30,
+                      getTitlesWidget: (value, meta) {
+                        final idx = value.round();
+                        if (idx < 0 || idx >= bars.length) {
+                          return const SizedBox.shrink();
+                        }
+                        return SideTitleWidget(
+                          meta: meta,
+                          child: Text(
+                            'Sem ${bars[idx].week.weekIndexInMonth}',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.textSecondary,
                             ),
                           ),
-                          BarChartRodData(
-                            toY: bars[i].expenseCents.toDouble(),
-                            color: const Color(0xFFC62828),
-                            width: 14,
-                            borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(4),
-                            ),
-                          ),
-                        ],
-                      ),
-                  ],
+                        );
+                      },
+                    ),
+                  ),
                 ),
+                barTouchData: BarTouchData(
+                  touchTooltipData: BarTouchTooltipData(
+                    getTooltipColor: (_) => AppTheme.textPrimary,
+                    getTooltipItem: (group, groupIndex, rod, rodIndex) {
+                      final pt = bars[groupIndex];
+                      final label = rodIndex == 0 ? 'Ingresos' : 'Gastos';
+                      final cents = rodIndex == 0
+                          ? pt.incomeCents
+                          : pt.expenseCents;
+                      return BarTooltipItem(
+                        '${pt.week.formatHeaderRange()}\n$label: ${Money.format(cents)}',
+                        const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12,
+                          fontFeatures: AppTheme.tabularNumbers,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                barGroups: <BarChartGroupData>[
+                  for (var i = 0; i < bars.length; i++)
+                    BarChartGroupData(
+                      x: i,
+                      barsSpace: 5,
+                      barRods: <BarChartRodData>[
+                        BarChartRodData(
+                          toY: bars[i].incomeCents.toDouble(),
+                          color: AppTheme.income,
+                          width: 14,
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(6),
+                          ),
+                        ),
+                        BarChartRodData(
+                          toY: bars[i].expenseCents.toDouble(),
+                          color: AppTheme.expense,
+                          width: 14,
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(6),
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1302,132 +1372,163 @@ class _ExpenseMacroPieCard extends StatelessWidget {
     final theme = Theme.of(context);
     final slices = viewModel.expenseSlicesByMacro;
 
-    return Card(
+    return Container(
       key: const ValueKey<String>('expense_macro_pie_card'),
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.75),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Icon(
-                  Icons.pie_chart_outline,
-                  color: theme.colorScheme.primary,
-                  size: 20,
+      decoration: AppTheme.cardDecoration(radius: 16),
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: AppTheme.brandPrimary.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(9),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Gastos por Macro-categoría',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+                child: const Icon(
+                  Icons.pie_chart_outline_rounded,
+                  color: AppTheme.brandPrimary,
+                  size: 18,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'Gastos por Macro-categoría',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      'Distribución de gastos en ${viewModel.month.title}.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          if (slices.isEmpty)
+            const SizedBox(
+              height: 225,
+              child: Center(
+                child: Text('Sin gastos registrados en este mes'),
+              ),
+            )
+          else ...<Widget>[
+            SizedBox(
+              height: 195,
+              child: Stack(
+                alignment: Alignment.center,
+                children: <Widget>[
+                  PieChart(
+                    PieChartData(
+                      centerSpaceRadius: 52,
+                      sectionsSpace: 3,
+                      sections: slices.map((slice) {
+                        final color = Color(slice.macroCategory.colorValue);
+                        return PieChartSectionData(
+                          color: color,
+                          value: slice.totalCents.toDouble(),
+                          radius: 40,
+                          title: slice.percentage >= 8
+                              ? '${slice.percentage.round()}%'
+                              : '',
+                          titleStyle: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 11.5,
+                          ),
+                        );
+                      }).toList(),
                     ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Distribución de gastos en ${viewModel.month.title}.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 14),
-            if (slices.isEmpty)
-              const SizedBox(
-                height: 220,
-                child: Center(
-                  child: Text('Sin gastos registrados en este mes'),
-                ),
-              )
-            else ...<Widget>[
-              SizedBox(
-                height: 185,
-                child: PieChart(
-                  PieChartData(
-                    centerSpaceRadius: 42,
-                    sectionsSpace: 2,
-                    sections: slices.map((slice) {
-                      final color = Color(slice.macroCategory.colorValue);
-                      return PieChartSectionData(
-                        color: color,
-                        value: slice.totalCents.toDouble(),
-                        radius: 46,
-                        title: slice.percentage >= 8
-                            ? '${slice.percentage.round()}%'
-                            : '',
-                        titleStyle: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12,
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              for (final slice in slices) ...<Widget>[
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      Container(
-                        width: 10,
-                        height: 10,
-                        decoration: BoxDecoration(
-                          color: Color(slice.macroCategory.colorValue),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Icon(
-                        CategoryIcons.fromCodePoint(
-                          slice.macroCategory.iconCodePoint,
-                        ),
-                        size: 15,
-                        color: Color(slice.macroCategory.colorValue),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          slice.macroCategory.name,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
                       Text(
-                        '${slice.percentage.toStringAsFixed(1)}%',
+                        'Total',
                         style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                          color: AppTheme.textMuted,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const SizedBox(width: 10),
                       Text(
-                        Money.format(slice.totalCents),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontWeight: FontWeight.w700,
+                        Money.formatCompact(viewModel.monthExpenseCents),
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.textPrimary,
+                          fontFeatures: AppTheme.tabularNumbers,
                         ),
                       ),
                     ],
                   ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            for (final slice in slices) ...<Widget>[
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
+                  children: <Widget>[
+                    Container(
+                      width: 24,
+                      height: 24,
+                      decoration: BoxDecoration(
+                        color: Color(
+                          slice.macroCategory.colorValue,
+                        ).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(7),
+                      ),
+                      child: Icon(
+                        CategoryIcons.fromCodePoint(
+                          slice.macroCategory.iconCodePoint,
+                        ),
+                        size: 13,
+                        color: Color(slice.macroCategory.colorValue),
+                      ),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        slice.macroCategory.name,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.textPrimary,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Text(
+                      '${slice.percentage.toStringAsFixed(1)}%',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: AppTheme.textSecondary,
+                        fontFeatures: AppTheme.tabularNumbers,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      Money.format(slice.totalCents),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.textPrimary,
+                        fontFeatures: AppTheme.tabularNumbers,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ],
           ],
-        ),
+        ],
       ),
     );
   }
@@ -1449,72 +1550,81 @@ class _AccountsSummaryCard extends StatelessWidget {
     final theme = Theme.of(context);
     final items = viewModel.accountBalances;
 
-    return Card(
+    return Container(
       key: const ValueKey<String>('accounts_summary_card'),
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.75),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Icon(
+      decoration: AppTheme.cardDecoration(radius: 16),
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: AppTheme.brandPrimary.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const Icon(
                   Icons.account_balance_outlined,
-                  color: theme.colorScheme.primary,
-                  size: 20,
+                  color: AppTheme.brandPrimary,
+                  size: 18,
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  'Saldos por cuenta',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Incluye transferencias entre cuentas (ej. pagos a Tarjeta de Crédito).',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
               ),
-            ),
-            const SizedBox(height: 12),
-            for (var i = 0; i < items.length; i++) ...<Widget>[
-              _buildAccountRow(theme, items[i]),
-              if (i < items.length - 1) const Divider(height: 14),
+              const SizedBox(width: 10),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    'Saldos por cuenta',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Text(
+                    'Incluye transferencias entre cuentas (ej. abonos a Tarjeta de Crédito).',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ),
             ],
+          ),
+          const SizedBox(height: 14),
+          const Divider(height: 1),
+          const SizedBox(height: 12),
+          for (var i = 0; i < items.length; i++) ...<Widget>[
+            _buildAccountRow(theme, items[i]),
+            if (i < items.length - 1) const Divider(height: 16),
           ],
-        ),
+        ],
       ),
     );
   }
 
   Widget _buildAccountRow(ThemeData theme, AccountBalanceSummary item) {
     final realColor = item.realBalanceTodayCents < 0
-        ? const Color(0xFFB71C1C)
-        : const Color(0xFF1B8A5A);
+        ? AppTheme.expense
+        : AppTheme.income;
     final projColor = item.projectedEndOfMonthCents < 0
-        ? const Color(0xFFB71C1C)
-        : theme.colorScheme.onSurface;
+        ? AppTheme.expense
+        : AppTheme.textSecondary;
 
     return Row(
       children: <Widget>[
-        CircleAvatar(
-          radius: 17,
-          backgroundColor: theme.colorScheme.primaryContainer.withValues(
-            alpha: 0.5,
+        Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: AppTheme.surfaceSubtle,
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(color: AppTheme.borderSubtle),
           ),
-          foregroundColor: theme.colorScheme.primary,
-          child: Icon(_iconForAccount(item.account.type), size: 18),
+          child: Icon(
+            _iconForAccount(item.account.type),
+            size: 18,
+            color: AppTheme.brandPrimary,
+          ),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -1530,7 +1640,7 @@ class _AccountsSummaryCard extends StatelessWidget {
               Text(
                 item.account.type.labelEs,
                 style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+                  color: AppTheme.textSecondary,
                 ),
               ),
             ],
@@ -1542,14 +1652,16 @@ class _AccountsSummaryCard extends StatelessWidget {
             Text(
               'Real hoy: ${Money.format(item.realBalanceTodayCents)}',
               style: theme.textTheme.bodySmall?.copyWith(
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w800,
                 color: realColor,
+                fontFeatures: AppTheme.tabularNumbers,
               ),
             ),
             Text(
               'Fin de mes: ${Money.format(item.projectedEndOfMonthCents)}',
               style: theme.textTheme.labelSmall?.copyWith(
                 color: projColor,
+                fontFeatures: AppTheme.tabularNumbers,
               ),
             ),
           ],
@@ -1568,26 +1680,33 @@ class _ChartLegendDot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Container(
-          width: 10,
-          height: 10,
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(3),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+            ),
           ),
-        ),
-        const SizedBox(width: 6),
-        Text(
-          label,
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w600,
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: color,
+              fontWeight: FontWeight.w700,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
