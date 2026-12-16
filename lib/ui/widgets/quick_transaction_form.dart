@@ -117,6 +117,8 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
   final _amountController = TextEditingController();
   final _intervalDaysController = TextEditingController(text: '10');
   final _maxOccurrencesController = TextEditingController(text: '6');
+  final _semiMonthlyDay1Controller = TextEditingController(text: '1');
+  final _semiMonthlyDay2Controller = TextEditingController(text: '15');
 
   late _FormMode _mode;
   late DateTime _selectedDate;
@@ -137,8 +139,7 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
       _edit?.kind == TransactionEditKind.singleOccurrence;
   bool get _isThisAndFollowingEdit =>
       _edit?.kind == TransactionEditKind.thisAndFollowing;
-  bool get _showRecurrenceControls =>
-      !_isEditing || _isThisAndFollowingEdit;
+  bool get _showRecurrenceControls => !_isSingleOccurrenceEdit;
 
   @override
   void initState() {
@@ -206,6 +207,11 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
         if (rule.intervalDays != null) {
           _intervalDaysController.text = rule.intervalDays.toString();
         }
+        if (rule.frequency == RecurrenceFrequency.semiMonthly) {
+          _semiMonthlyDay1Controller.text = (rule.dayOfMonth ?? 1).toString();
+          _semiMonthlyDay2Controller.text = (rule.secondDayOfMonth ?? 15)
+              .toString();
+        }
         if (rule.endDate != null) {
           _endMode = _RecurrenceEndMode.onDate;
           _endDate = rule.endDate;
@@ -241,6 +247,14 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
         WeekCalculator.compareDates(_selectedDate, widget.viewModel.today) <= 0
         ? TransactionStatus.actual
         : TransactionStatus.projected;
+
+    if (_selectedDate.day >= 15) {
+      _semiMonthlyDay1Controller.text = '15';
+      _semiMonthlyDay2Controller.text = '30';
+    } else {
+      _semiMonthlyDay1Controller.text = '1';
+      _semiMonthlyDay2Controller.text = '15';
+    }
   }
 
   @override
@@ -249,6 +263,8 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
     _amountController.dispose();
     _intervalDaysController.dispose();
     _maxOccurrencesController.dispose();
+    _semiMonthlyDay1Controller.dispose();
+    _semiMonthlyDay2Controller.dispose();
     super.dispose();
   }
 
@@ -371,22 +387,36 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
       if (edit != null) {
         switch (edit.kind) {
           case TransactionEditKind.standalone:
-            final updated = TransactionModel(
-              id: edit.transaction.id,
-              type: resolvedType,
-              date: _selectedDate,
-              amountCents: amountCents,
-              description: description,
-              status: _status,
-              accountId: _selectedAccountId,
-              destinationAccountId: _mode == _FormMode.transfer
-                  ? _selectedDestinationAccountId
-                  : null,
-              conceptId: _mode == _FormMode.transfer
-                  ? null
-                  : _selectedConceptId,
-            );
-            await notifier.updateTransaction(updated);
+            if (_frequency == RecurrenceFrequency.once) {
+              final updated = TransactionModel(
+                id: edit.transaction.id,
+                type: resolvedType,
+                date: _selectedDate,
+                amountCents: amountCents,
+                description: description,
+                status: _status,
+                accountId: _selectedAccountId,
+                destinationAccountId: _mode == _FormMode.transfer
+                    ? _selectedDestinationAccountId
+                    : null,
+                conceptId: _mode == _FormMode.transfer
+                    ? null
+                    : _selectedConceptId,
+              );
+              await notifier.updateTransaction(updated);
+            } else {
+              final rule = _buildRuleOrShowError(
+                id: _uuid.v4(),
+                resolvedType: resolvedType,
+                amountCents: amountCents,
+                description: description,
+              );
+              if (rule == null) return;
+              await notifier.convertTransactionToRecurringRule(
+                transactionId: edit.transaction.id,
+                rule: rule,
+              );
+            }
 
           case TransactionEditKind.singleOccurrence:
             await notifier.editSingleOccurrence(
@@ -503,6 +533,28 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
       }
     }
 
+    int? dayOfMonth;
+    int? secondDayOfMonth;
+    if (_frequency == RecurrenceFrequency.monthly) {
+      dayOfMonth = _selectedDate.day;
+    } else if (_frequency == RecurrenceFrequency.semiMonthly) {
+      final d1 = int.tryParse(_semiMonthlyDay1Controller.text.trim());
+      final d2 = int.tryParse(_semiMonthlyDay2Controller.text.trim());
+      if (d1 == null || d1 < 1 || d1 > 31 || d2 == null || d2 < 1 || d2 > 31) {
+        setState(() => _saving = false);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Indica dos días del mes válidos (entre 1 y 31).'),
+            ),
+          );
+        }
+        return null;
+      }
+      dayOfMonth = d1;
+      secondDayOfMonth = d2;
+    }
+
     return RecurringRuleModel(
       id: id,
       type: resolvedType,
@@ -511,9 +563,8 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
       maxOccurrences: maxOccurrences,
       frequency: _frequency,
       intervalDays: intervalDays,
-      dayOfMonth: _frequency == RecurrenceFrequency.monthly
-          ? _selectedDate.day
-          : null,
+      dayOfMonth: dayOfMonth,
+      secondDayOfMonth: secondDayOfMonth,
       amountCents: amountCents,
       description: description,
       accountId: _selectedAccountId,
@@ -645,6 +696,197 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
                       ),
                     ),
                   ),
+
+                  // Frecuencia / Recurrencia visible justo debajo de la fecha
+                  if (_showRecurrenceControls) ...<Widget>[
+                    const SizedBox(height: 14),
+                    DropdownButtonFormField<RecurrenceFrequency>(
+                      key: const ValueKey<String>('tx_form_frequency'),
+                      isExpanded: true,
+                      value: _frequency,
+                      decoration: const InputDecoration(
+                        labelText: 'Frecuencia / Recurrencia',
+                        prefixIcon: Icon(Icons.repeat),
+                        border: OutlineInputBorder(),
+                      ),
+                      items: frequencyOptions
+                          .map(
+                            (freq) => DropdownMenuItem<RecurrenceFrequency>(
+                              value: freq,
+                              child: Text(freq.labelEs),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) {
+                        if (value != null) {
+                          setState(() => _frequency = value);
+                        }
+                      },
+                    ),
+                    if (_frequency == RecurrenceFrequency.semiMonthly) ...<Widget>[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: <Widget>[
+                          ActionChip(
+                            label: const Text('Días 1 y 15'),
+                            onPressed: () {
+                              setState(() {
+                                _semiMonthlyDay1Controller.text = '1';
+                                _semiMonthlyDay2Controller.text = '15';
+                              });
+                            },
+                          ),
+                          ActionChip(
+                            label: const Text('Días 15 y 30 (fin de mes)'),
+                            onPressed: () {
+                              setState(() {
+                                _semiMonthlyDay1Controller.text = '15';
+                                _semiMonthlyDay2Controller.text = '30';
+                              });
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: TextFormField(
+                              key: const ValueKey<String>(
+                                'tx_form_semimonthly_day1',
+                              ),
+                              controller: _semiMonthlyDay1Controller,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: '1er día del mes',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                              validator: (v) {
+                                final d = int.tryParse((v ?? '').trim());
+                                if (d == null || d < 1 || d > 31) {
+                                  return '1 a 31';
+                                }
+                                return null;
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextFormField(
+                              key: const ValueKey<String>(
+                                'tx_form_semimonthly_day2',
+                              ),
+                              controller: _semiMonthlyDay2Controller,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: '2do día del mes',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                              validator: (v) {
+                                final d = int.tryParse((v ?? '').trim());
+                                if (d == null || d < 1 || d > 31) {
+                                  return '1 a 31';
+                                }
+                                return null;
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (_frequency == RecurrenceFrequency.everyXDays) ...<Widget>[
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _intervalDaysController,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Cada cuántos días',
+                          prefixIcon: Icon(Icons.timelapse),
+                          border: OutlineInputBorder(),
+                        ),
+                        validator: (value) {
+                          final parsed = int.tryParse((value ?? '').trim());
+                          if (parsed == null || parsed <= 0) {
+                            return 'Ingresa un número entero mayor a 0';
+                          }
+                          return null;
+                        },
+                      ),
+                    ],
+                    if (_frequency != RecurrenceFrequency.once) ...<Widget>[
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<_RecurrenceEndMode>(
+                        isExpanded: true,
+                        value: _endMode,
+                        decoration: const InputDecoration(
+                          labelText: 'Finalización de la serie',
+                          prefixIcon: Icon(Icons.event_available_outlined),
+                          border: OutlineInputBorder(),
+                        ),
+                        items: const <DropdownMenuItem<_RecurrenceEndMode>>[
+                          DropdownMenuItem(
+                            value: _RecurrenceEndMode.never,
+                            child: Text('Sin fecha de fin'),
+                          ),
+                          DropdownMenuItem(
+                            value: _RecurrenceEndMode.onDate,
+                            child: Text('Hasta una fecha'),
+                          ),
+                          DropdownMenuItem(
+                            value: _RecurrenceEndMode.afterCount,
+                            child: Text('Número de repeticiones'),
+                          ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) {
+                            setState(() => _endMode = value);
+                          }
+                        },
+                      ),
+                      if (_endMode == _RecurrenceEndMode.onDate) ...<Widget>[
+                        const SizedBox(height: 12),
+                        InkWell(
+                          onTap: _pickEndDate,
+                          borderRadius: BorderRadius.circular(12),
+                          child: InputDecorator(
+                            decoration: const InputDecoration(
+                              labelText: 'Fecha de fin',
+                              prefixIcon: Icon(Icons.event),
+                              border: OutlineInputBorder(),
+                            ),
+                            child: Text(
+                              _endDate == null
+                                  ? 'Seleccionar fecha...'
+                                  : WeekCalculator.formatShortDate(_endDate!),
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (_endMode == _RecurrenceEndMode.afterCount) ...<Widget>[
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _maxOccurrencesController,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Cantidad de repeticiones',
+                            prefixIcon: Icon(Icons.numbers),
+                            border: OutlineInputBorder(),
+                          ),
+                          validator: (value) {
+                            final parsed = int.tryParse((value ?? '').trim());
+                            if (parsed == null || parsed <= 0) {
+                              return 'Ingresa un número entero mayor a 0';
+                            }
+                            return null;
+                          },
+                        ),
+                      ],
+                    ],
+                  ],
                   const SizedBox(height: 14),
 
                   // Concepto (Macro-categoría -> Subcategoría -> Concepto)
@@ -863,120 +1105,6 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
                       setState(() => _status = selection.first);
                     },
                   ),
-
-                  if (_showRecurrenceControls) ...<Widget>[
-                    const SizedBox(height: 14),
-                    DropdownButtonFormField<RecurrenceFrequency>(
-                      isExpanded: true,
-                      value: _frequency,
-                      decoration: const InputDecoration(
-                        labelText: 'Recurrencia',
-                        prefixIcon: Icon(Icons.repeat),
-                        border: OutlineInputBorder(),
-                      ),
-                      items: frequencyOptions
-                          .map(
-                            (freq) => DropdownMenuItem<RecurrenceFrequency>(
-                              value: freq,
-                              child: Text(freq.labelEs),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (value) {
-                        if (value != null) {
-                          setState(() => _frequency = value);
-                        }
-                      },
-                    ),
-                    if (_frequency == RecurrenceFrequency.everyXDays) ...<Widget>[
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _intervalDaysController,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Cada cuántos días',
-                          prefixIcon: Icon(Icons.timelapse),
-                          border: OutlineInputBorder(),
-                        ),
-                        validator: (value) {
-                          final parsed = int.tryParse((value ?? '').trim());
-                          if (parsed == null || parsed <= 0) {
-                            return 'Ingresa un número entero mayor a 0';
-                          }
-                          return null;
-                        },
-                      ),
-                    ],
-                    if (_frequency != RecurrenceFrequency.once) ...<Widget>[
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<_RecurrenceEndMode>(
-                        isExpanded: true,
-                        value: _endMode,
-                        decoration: const InputDecoration(
-                          labelText: 'Finalización de la serie',
-                          prefixIcon: Icon(Icons.event_available_outlined),
-                          border: OutlineInputBorder(),
-                        ),
-                        items: const <DropdownMenuItem<_RecurrenceEndMode>>[
-                          DropdownMenuItem(
-                            value: _RecurrenceEndMode.never,
-                            child: Text('Sin fecha de fin'),
-                          ),
-                          DropdownMenuItem(
-                            value: _RecurrenceEndMode.onDate,
-                            child: Text('Hasta una fecha'),
-                          ),
-                          DropdownMenuItem(
-                            value: _RecurrenceEndMode.afterCount,
-                            child: Text('Número de repeticiones'),
-                          ),
-                        ],
-                        onChanged: (value) {
-                          if (value != null) {
-                            setState(() => _endMode = value);
-                          }
-                        },
-                      ),
-                      if (_endMode == _RecurrenceEndMode.onDate) ...<Widget>[
-                        const SizedBox(height: 12),
-                        InkWell(
-                          onTap: _pickEndDate,
-                          borderRadius: BorderRadius.circular(12),
-                          child: InputDecorator(
-                            decoration: const InputDecoration(
-                              labelText: 'Fecha de fin',
-                              prefixIcon: Icon(Icons.event),
-                              border: OutlineInputBorder(),
-                            ),
-                            child: Text(
-                              _endDate == null
-                                  ? 'Seleccionar fecha...'
-                                  : WeekCalculator.formatShortDate(_endDate!),
-                            ),
-                          ),
-                        ),
-                      ],
-                      if (_endMode == _RecurrenceEndMode.afterCount) ...<Widget>[
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: _maxOccurrencesController,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Cantidad de repeticiones',
-                            prefixIcon: Icon(Icons.numbers),
-                            border: OutlineInputBorder(),
-                          ),
-                          validator: (value) {
-                            final parsed = int.tryParse((value ?? '').trim());
-                            if (parsed == null || parsed <= 0) {
-                              return 'Ingresa un número entero mayor a 0';
-                            }
-                            return null;
-                          },
-                        ),
-                      ],
-                    ],
-                  ],
                 ],
               ),
             ),

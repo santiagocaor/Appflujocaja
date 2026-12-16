@@ -3,6 +3,7 @@ import 'package:app_flujocaja/main.dart';
 import 'package:app_flujocaja/models/concept_model.dart';
 import 'package:app_flujocaja/models/macro_category_model.dart';
 import 'package:app_flujocaja/models/recurrence_exception_model.dart';
+import 'package:app_flujocaja/models/recurring_rule_model.dart';
 import 'package:app_flujocaja/models/transaction_model.dart';
 import 'package:app_flujocaja/providers/cashflow_providers.dart';
 import 'package:app_flujocaja/repositories/in_memory_cash_flow_repository.dart';
@@ -312,6 +313,96 @@ void main() {
           ),
           isTrue,
         );
+      },
+    );
+
+    testWidgets(
+      'convierte un ingreso único existente en recurrente Quincenal fijo (1 y 15) sin duplicar',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1280, 960);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final fixedToday = DateTime(2026, 12, 14);
+        final seed = MockSeedService.createSeedData(referenceToday: fixedToday);
+        final standaloneIncome = TransactionModel(
+          id: 'tx_single_salary',
+          type: TransactionType.income,
+          date: DateTime(2026, 12, 15),
+          amountCents: Money.fromDollars(1800),
+          description: 'Pago nómina secundaria',
+          status: TransactionStatus.projected,
+          accountId: MockSeedService.accBankId,
+          conceptId: MockSeedService.conceptFreelanceId,
+        );
+        final repo = InMemoryCashFlowRepository(
+          initialData: seed.copyWith(
+            transactions: <TransactionModel>[
+              ...seed.transactions,
+              standaloneIncome,
+            ],
+          ),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: <Override>[
+              todayProvider.overrideWithValue(fixedToday),
+              cashFlowRepositoryProvider.overrideWithValue(repo),
+            ],
+            child: const AppFlujocaja(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Abrir celda Ingresos extra en semana 14-20 Dic
+        final cell = find.byKey(
+          const ValueKey<String>(
+            'cell_${MockSeedService.conceptFreelanceId}_2026-12-14',
+          ),
+        );
+        await tester.ensureVisible(cell);
+        await tester.tap(cell);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Pago nómina secundaria'), findsOneWidget);
+
+        // Editar el movimiento único y cambiar su frecuencia a Quincenal fijo (2 veces al mes)
+        await tester.tap(
+          find.byKey(const ValueKey<String>('tx_edit_tx_single_salary')),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('tx_form_frequency')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.text(RecurrenceFrequency.semiMonthly.labelEs).last,
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Días 1 y 15'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey<String>('tx_form_submit')));
+        await tester.pumpAndSettle();
+
+        // El movimiento único se eliminó y pasó a ser una regla semiMonthly (1 y 15) sin duplicar
+        final saved = await repo.loadSnapshot();
+        expect(
+          saved.transactions.any((t) => t.id == 'tx_single_salary'),
+          isFalse,
+        );
+        final createdRule = saved.recurringRules.firstWhere(
+          (r) => r.description == 'Pago nómina secundaria',
+        );
+        expect(createdRule.frequency, RecurrenceFrequency.semiMonthly);
+        expect(createdRule.dayOfMonth, 1);
+        expect(createdRule.secondDayOfMonth, 15);
       },
     );
   });

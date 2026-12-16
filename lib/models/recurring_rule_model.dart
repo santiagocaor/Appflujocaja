@@ -5,13 +5,15 @@ enum RecurrenceFrequency {
   once,
   weekly,
   biweekly,
+  semiMonthly,
   monthly,
   everyXDays;
 
   String get labelEs => switch (this) {
     RecurrenceFrequency.once => 'Única',
     RecurrenceFrequency.weekly => 'Semanal',
-    RecurrenceFrequency.biweekly => 'Quincenal (cada 14 días)',
+    RecurrenceFrequency.biweekly => 'Cada 14 días (biweekly)',
+    RecurrenceFrequency.semiMonthly => 'Quincenal fijo (2 veces al mes)',
     RecurrenceFrequency.monthly => 'Mensual',
     RecurrenceFrequency.everyXDays => 'Cada X días',
   };
@@ -30,6 +32,7 @@ class RecurringRuleModel {
     required this.frequency,
     this.intervalDays,
     int? dayOfMonth,
+    int? secondDayOfMonth,
     required this.amountCents,
     required this.description,
     required this.accountId,
@@ -58,7 +61,17 @@ class RecurringRuleModel {
        endDate = endDate == null ? null : WeekCalculator.dateOnly(endDate),
        dayOfMonth =
            dayOfMonth ??
-           (frequency == RecurrenceFrequency.monthly ? startDate.day : null);
+           (frequency == RecurrenceFrequency.monthly ||
+                   frequency == RecurrenceFrequency.semiMonthly
+               ? startDate.day
+               : null),
+       secondDayOfMonth =
+           secondDayOfMonth ??
+           (frequency == RecurrenceFrequency.semiMonthly
+               ? ((dayOfMonth ?? startDate.day) <= 15
+                     ? (dayOfMonth ?? startDate.day) + 15
+                     : 15)
+               : null);
 
   final String id;
   final TransactionType type;
@@ -70,9 +83,14 @@ class RecurringRuleModel {
   /// Intervalo en días para [RecurrenceFrequency.everyXDays].
   final int? intervalDays;
 
-  /// Día fijo del mes (1..31) para [RecurrenceFrequency.monthly].
+  /// Día fijo del mes (1..31) para [RecurrenceFrequency.monthly] o primer día
+  /// de pago para [RecurrenceFrequency.semiMonthly].
   /// Si un mes tiene menos días (ej. 31 en febrero), se usa el último día.
   final int? dayOfMonth;
+
+  /// Segundo día fijo del mes (1..31) para [RecurrenceFrequency.semiMonthly]
+  /// (ej. 1 y 15, o 15 y 30). Si un mes tiene menos días, usa el último día.
+  final int? secondDayOfMonth;
 
   final int amountCents;
   final String description;
@@ -92,6 +110,7 @@ class RecurringRuleModel {
     RecurrenceFrequency? frequency,
     int? intervalDays,
     int? dayOfMonth,
+    int? secondDayOfMonth,
     int? amountCents,
     String? description,
     String? accountId,
@@ -112,6 +131,7 @@ class RecurringRuleModel {
       frequency: frequency ?? this.frequency,
       intervalDays: intervalDays ?? this.intervalDays,
       dayOfMonth: dayOfMonth ?? this.dayOfMonth,
+      secondDayOfMonth: secondDayOfMonth ?? this.secondDayOfMonth,
       amountCents: amountCents ?? this.amountCents,
       description: description ?? this.description,
       accountId: accountId ?? this.accountId,
@@ -132,6 +152,7 @@ class RecurringRuleModel {
     'frequency': frequency.name,
     'intervalDays': intervalDays,
     'dayOfMonth': dayOfMonth,
+    'secondDayOfMonth': secondDayOfMonth,
     'amountCents': amountCents,
     'description': description,
     'accountId': accountId,
@@ -153,6 +174,7 @@ class RecurringRuleModel {
       frequency: RecurrenceFrequency.fromJson(json['frequency'] as String),
       intervalDays: json['intervalDays'] as int?,
       dayOfMonth: json['dayOfMonth'] as int?,
+      secondDayOfMonth: json['secondDayOfMonth'] as int?,
       amountCents: json['amountCents'] as int,
       description: json['description'] as String,
       accountId: json['accountId'] as String,
@@ -179,6 +201,7 @@ class RecurringRuleModel {
         other.frequency == frequency &&
         other.intervalDays == intervalDays &&
         other.dayOfMonth == dayOfMonth &&
+        other.secondDayOfMonth == secondDayOfMonth &&
         other.amountCents == amountCents &&
         other.description == description &&
         other.accountId == accountId &&
@@ -197,6 +220,7 @@ class RecurringRuleModel {
     frequency,
     intervalDays,
     dayOfMonth,
+    secondDayOfMonth,
     amountCents,
     description,
     accountId,

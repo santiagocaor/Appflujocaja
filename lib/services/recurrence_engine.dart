@@ -170,6 +170,46 @@ class RecurrenceEngine {
         yield* _iterateFixedStepDays(rule.startDate, step, limitEnd);
         return;
 
+      case RecurrenceFrequency.semiMonthly:
+        final rawFirst = (rule.dayOfMonth ?? rule.startDate.day).clamp(1, 31);
+        final rawSecond =
+            (rule.secondDayOfMonth ?? (rawFirst <= 15 ? rawFirst + 15 : 15))
+                .clamp(1, 31);
+        final baseTotalMonths =
+            rule.startDate.year * 12 + (rule.startDate.month - 1);
+        var monthOffset = 0;
+
+        while (true) {
+          final totalMonths = baseTotalMonths + monthOffset;
+          final year = totalMonths ~/ 12;
+          final month = (totalMonths % 12) + 1;
+          final maxDay = WeekCalculator.daysInMonth(year, month);
+          final d1 = rawFirst.clamp(1, maxDay);
+          final d2 = rawSecond.clamp(1, maxDay);
+          final monthDays = <int>{d1, d2}.toList()..sort();
+          monthOffset++;
+
+          var passedLimit = false;
+          for (final day in monthDays) {
+            final candidate = DateTime(year, month, day);
+            if (WeekCalculator.compareDates(candidate, rule.startDate) < 0) {
+              continue;
+            }
+            if (WeekCalculator.compareDates(candidate, limitEnd) > 0) {
+              passedLimit = true;
+              break;
+            }
+            yield candidate;
+          }
+          if (passedLimit) break;
+          // Protección si el primer día del mes ya excedió limitEnd
+          if (WeekCalculator.compareDates(DateTime(year, month, 1), limitEnd) >
+              0) {
+            break;
+          }
+        }
+        return;
+
       case RecurrenceFrequency.monthly:
         final targetDay = rule.dayOfMonth ?? rule.startDate.day;
         final baseTotalMonths =

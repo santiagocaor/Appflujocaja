@@ -55,7 +55,7 @@ Aplicación multiplataforma en **Flutter** (*mobile-first*, con soporte para Web
 1. **Fecha de inicio:** Configurable, normalizada al inicio de su tramo semanal dentro del mes (lunes o día `1` del mes). Los saldos iniciales de cada cuenta corresponden al inicio de esa semana. No se admiten movimientos anteriores a esa semana.
 2. **Arrastre continuo (rollover):** `Saldo Final(N) = Saldo Inicial(N) + Ingresos(N) − Gastos(N)`. `Saldo Inicial(N+1) = Saldo Final(N)` sin cortes entre meses ni años.
 3. **Tipos de movimiento:** `income` y `expense` deducen su tipo de la Macro-categoría raíz de su Concepto (`Macro-categoría → Subcategoría → Concepto`). `transfer` solo requiere cuentas origen/destino distintas.
-4. **Recurrencias:** `Única`, `Semanal`, `Quincenal` (cada 14 días), `Mensual` (día fijo; si no existe en el mes, último día del mes) y `Cada X días`. Con fin opcional por fecha o cantidad de repeticiones.
+4. **Recurrencias:** `Única`, `Semanal`, `Cada 14 días (biweekly)`, `Quincenal fijo (2 veces al mes)` (dos días fijos del mes, ej. 1 y 15 o 15 y 30/fin de mes), `Mensual` (día fijo; si no existe en el mes, último día del mes) y `Cada X días`. Con fin opcional por fecha o cantidad de repeticiones.
 5. **Alertas:** Saldo Final por debajo del umbral mínimo configurable (default `0`) en rojo suave; subcategorías sobre presupuesto en ámbar (Fase 4); proyectados con fecha anterior a hoy señalados como pendientes de confirmar.
 
 ---

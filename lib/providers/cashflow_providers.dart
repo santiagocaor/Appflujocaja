@@ -160,6 +160,29 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
     }
   }
 
+  /// Convierte un movimiento único existente en una regla recurrente sin duplicarlo.
+  Future<void> convertTransactionToRecurringRule({
+    required String transactionId,
+    required RecurringRuleModel rule,
+  }) async {
+    final repo = ref.read(cashFlowRepositoryProvider);
+    await repo.deleteTransaction(transactionId);
+    await repo.saveRecurringRule(rule);
+    final current = state.valueOrNull;
+    if (current != null) {
+      state = AsyncData(
+        current.copyWith(
+          transactions: current.transactions
+              .where((t) => t.id != transactionId)
+              .toList(),
+          recurringRules: _upsertById(current.recurringRules, rule, (r) => r.id),
+        ),
+      );
+    } else {
+      ref.invalidateSelf();
+    }
+  }
+
   /// Alterna entre `projected` y `actual` sin duplicar registros.
   /// - Movimiento único: actualiza el mismo registro.
   /// - Instancia recurrente: crea o actualiza la excepción `modified`.

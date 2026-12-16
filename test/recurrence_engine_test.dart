@@ -208,5 +208,64 @@ void main() {
       expect(result[2].amountCents, Money.fromDollars(200000));
       expect(result[2].status, TransactionStatus.projected);
     });
+
+    test('genera instancias semiMonthly (quincenal fijo: 1 y 15, o 15 y 30 ajustando febrero)', () {
+      final rule1And15 = RecurringRuleModel(
+        id: 'r_semi_1_15',
+        type: TransactionType.income,
+        startDate: DateTime(2026, 12, 1),
+        frequency: RecurrenceFrequency.semiMonthly,
+        dayOfMonth: 1,
+        secondDayOfMonth: 15,
+        amountCents: Money.fromDollars(2100),
+        description: 'Nómina 1 y 15',
+        accountId: 'acc_1',
+        conceptId: 'concept_salary',
+      );
+
+      final res1And15 = engine.generateInstances(
+        rules: <RecurringRuleModel>[rule1And15],
+        exceptions: const <RecurrenceExceptionModel>[],
+        rangeStart: DateTime(2026, 12, 1),
+        rangeEnd: DateTime(2027, 1, 31),
+      );
+
+      expect(res1And15.map((t) => t.date).toList(), <DateTime>[
+        DateTime(2026, 12, 1),
+        DateTime(2026, 12, 15),
+        DateTime(2027, 1, 1),
+        DateTime(2027, 1, 15),
+      ]);
+
+      final rule15And30 = RecurringRuleModel(
+        id: 'r_semi_15_30',
+        type: TransactionType.income,
+        startDate: DateTime(2027, 1, 15),
+        frequency: RecurrenceFrequency.semiMonthly,
+        dayOfMonth: 15,
+        secondDayOfMonth: 30,
+        amountCents: Money.fromDollars(2100),
+        description: 'Nómina 15 y fin de mes',
+        accountId: 'acc_1',
+        conceptId: 'concept_salary',
+      );
+
+      final res15And30 = engine.generateInstances(
+        rules: <RecurringRuleModel>[rule15And30],
+        exceptions: const <RecurrenceExceptionModel>[],
+        rangeStart: DateTime(2027, 1, 1),
+        rangeEnd: DateTime(2027, 3, 31),
+      );
+
+      // En febrero 2027 (no bisiesto), día 30 se ajusta al 28 de febrero.
+      expect(res15And30.map((t) => t.date).toList(), <DateTime>[
+        DateTime(2027, 1, 15),
+        DateTime(2027, 1, 30),
+        DateTime(2027, 2, 15),
+        DateTime(2027, 2, 28),
+        DateTime(2027, 3, 15),
+        DateTime(2027, 3, 30),
+      ]);
+    });
   });
 }
