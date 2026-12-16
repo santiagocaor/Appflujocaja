@@ -275,9 +275,7 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
       final summary = weeklySummaries[week.key];
       final inc = summary?.totalIncomeCents ?? 0;
       final exp = summary?.totalExpenseCents ?? 0;
-      final closing =
-          summary?.closingBalanceCents ??
-          BalanceCalculator.globalInitialBalance(snapshot.accounts);
+      final closing = summary?.closingBalanceCents ?? 0;
       monthIncome += inc;
       monthExpense += exp;
       monthWeeklyBars.add(
@@ -352,6 +350,7 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
       final weekKey = WeekCalculator.periodKeyForDate(tx.date);
       if (!selectedMonthWeekKeys.contains(weekKey)) continue;
       if (tx.conceptId == null) continue;
+      if (tx.type != TransactionType.expense) continue;
 
       final conceptId = tx.conceptId!;
       final byWeek = conceptWeekTotals.putIfAbsent(
@@ -362,15 +361,13 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
       conceptMonthTotals[conceptId] =
           (conceptMonthTotals[conceptId] ?? 0) + tx.amountCents;
 
-      if (tx.type == TransactionType.expense) {
-        final concept = conceptById[conceptId];
-        final sub = concept == null ? null : subById[concept.subcategoryId];
-        final cat = sub == null ? null : catById[sub.categoryId];
-        final macroId = cat?.macroCategoryId;
-        if (macroId != null) {
-          expenseByMacro[macroId] =
-              (expenseByMacro[macroId] ?? 0) + tx.amountCents;
-        }
+      final concept = conceptById[conceptId];
+      final sub = concept == null ? null : subById[concept.subcategoryId];
+      final cat = sub == null ? null : catById[sub.categoryId];
+      final macroId = cat?.macroCategoryId;
+      if (macroId != null && macroById.containsKey(macroId)) {
+        expenseByMacro[macroId] =
+            (expenseByMacro[macroId] ?? 0) + tx.amountCents;
       }
     }
 
@@ -412,6 +409,7 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
       if (sub == null ||
           cat == null ||
           macro == null ||
+          macro.type != MacroCategoryType.expense ||
           sub.isArchived ||
           cat.isArchived ||
           macro.isArchived) {

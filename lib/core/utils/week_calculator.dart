@@ -162,6 +162,9 @@ class WeekCalculator {
   /// desde el tramo que contiene a [from] hasta el tramo que contiene a [to]
   /// (ambos inclusive). Si [to] < [from], devuelve lista vacía.
   static List<WeekRange> weeksBetween(DateTime from, DateTime to) {
+    if (compareDates(to, from) < 0) {
+      return const <WeekRange>[];
+    }
     final startSegment = startOfMonthBoundedWeek(from);
     final endSegment = startOfMonthBoundedWeek(to);
     if (compareDates(endSegment, startSegment) < 0) {
@@ -200,17 +203,27 @@ class WeekCalculator {
   }
 
   /// Parsea una cadena `YYYY-MM-DD` (o ISO con hora) a fecha sin hora.
+  /// Valida que el mes y día existan en el calendario (rechaza ej. `2026-02-31`).
   static DateTime parseIsoDate(String raw) {
-    final datePart = raw.split('T').first;
+    final datePart = raw.split('T').first.trim();
     final parts = datePart.split('-');
     if (parts.length != 3) {
       throw FormatException('Formato de fecha inválido: $raw');
     }
-    return DateTime(
-      int.parse(parts[0]),
-      int.parse(parts[1]),
-      int.parse(parts[2]),
-    );
+    final year = int.tryParse(parts[0]);
+    final month = int.tryParse(parts[1]);
+    final day = int.tryParse(parts[2]);
+    if (year == null || month == null || day == null) {
+      throw FormatException('Formato de fecha inválido: $raw');
+    }
+    if (month < 1 || month > 12) {
+      throw FormatException('Mes inválido en fecha: $raw');
+    }
+    final maxDay = daysInMonth(year, month);
+    if (day < 1 || day > maxDay) {
+      throw FormatException('Día inexistente en calendario: $raw');
+    }
+    return DateTime(year, month, day);
   }
 
   /// Nombre del mes en español con inicial mayúscula (ej. `Diciembre 2026`).

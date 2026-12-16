@@ -313,19 +313,18 @@ class _MonthSelectorHeader extends ConsumerWidget {
           for (final s in c.subcategories) 'sub_${s.subcategory.id}',
     };
 
+    bool matchesSet(Set<String> target) =>
+        collapsedNodes.length == target.length &&
+        collapsedNodes.containsAll(target);
+
+    final level1Set = <String>{...allMacros, ...allCats, ...allSubs};
+    final level2Set = <String>{...allCats, ...allSubs};
+    final level3Set = allSubs;
+
     if (collapsedNodes.isEmpty) return 4;
-    if (collapsedNodes.length == allSubs.length &&
-        collapsedNodes.containsAll(allSubs)) {
-      return 3;
-    }
-    if (collapsedNodes.length == allCats.length &&
-        collapsedNodes.containsAll(allCats)) {
-      return 2;
-    }
-    if (collapsedNodes.length == allMacros.length &&
-        collapsedNodes.containsAll(allMacros)) {
-      return 1;
-    }
+    if (allSubs.isNotEmpty && matchesSet(level3Set)) return 3;
+    if (allCats.isNotEmpty && matchesSet(level2Set)) return 2;
+    if (allMacros.isNotEmpty && matchesSet(level1Set)) return 1;
     return null;
   }
 
@@ -490,8 +489,10 @@ class _GroupingLevelBar extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppTheme.borderSubtle),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 2,
+        runSpacing: 4,
         children: <Widget>[
           Padding(
             padding: const EdgeInsets.only(left: 4, right: 6),
@@ -515,34 +516,31 @@ class _GroupingLevelBar extends StatelessWidget {
             ),
           ),
           for (final opt in _options)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 2),
-              child: Tooltip(
-                message: opt.tooltip,
-                child: InkWell(
-                  key: ValueKey<String>('group_level_${opt.level}'),
-                  onTap: () => onSelectLevel(opt.level),
-                  borderRadius: BorderRadius.circular(8),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 140),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
+            Tooltip(
+              message: opt.tooltip,
+              child: InkWell(
+                key: ValueKey<String>('group_level_${opt.level}'),
+                onTap: () => onSelectLevel(opt.level),
+                borderRadius: BorderRadius.circular(8),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: activeLevel == opt.level
+                        ? AppTheme.brandPrimary
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    opt.label,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
                       color: activeLevel == opt.level
-                          ? AppTheme.brandPrimary
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      opt.label,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: activeLevel == opt.level
-                            ? Colors.white
-                            : AppTheme.textSecondary,
-                      ),
+                          ? Colors.white
+                          : AppTheme.textSecondary,
                     ),
                   ),
                 ),
@@ -662,11 +660,13 @@ class _LegendFooter extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 6),
-              Text(
-                'Cursiva = incluye proyectados',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  fontStyle: FontStyle.italic,
-                  color: AppTheme.textSecondary,
+              Flexible(
+                child: Text(
+                  'Cursiva = incluye proyectados',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontStyle: FontStyle.italic,
+                    color: AppTheme.textSecondary,
+                  ),
                 ),
               ),
             ],

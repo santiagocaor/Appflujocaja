@@ -52,26 +52,46 @@ class RecurrenceExceptionModel {
     DateTime? originalDate,
     RecurrenceExceptionType? exceptionType,
     DateTime? overrideDate,
+    bool clearOverrideDate = false,
     int? overrideAmountCents,
+    bool clearOverrideAmountCents = false,
     String? overrideDescription,
+    bool clearOverrideDescription = false,
     String? overrideAccountId,
+    bool clearOverrideAccountId = false,
     String? overrideDestinationAccountId,
+    bool clearOverrideDestinationAccountId = false,
     String? overrideConceptId,
+    bool clearOverrideConceptId = false,
     TransactionStatus? overrideStatus,
+    bool clearOverrideStatus = false,
   }) {
     return RecurrenceExceptionModel(
       id: id ?? this.id,
       ruleId: ruleId ?? this.ruleId,
       originalDate: originalDate ?? this.originalDate,
       exceptionType: exceptionType ?? this.exceptionType,
-      overrideDate: overrideDate ?? this.overrideDate,
-      overrideAmountCents: overrideAmountCents ?? this.overrideAmountCents,
-      overrideDescription: overrideDescription ?? this.overrideDescription,
-      overrideAccountId: overrideAccountId ?? this.overrideAccountId,
-      overrideDestinationAccountId:
-          overrideDestinationAccountId ?? this.overrideDestinationAccountId,
-      overrideConceptId: overrideConceptId ?? this.overrideConceptId,
-      overrideStatus: overrideStatus ?? this.overrideStatus,
+      overrideDate: clearOverrideDate
+          ? null
+          : (overrideDate ?? this.overrideDate),
+      overrideAmountCents: clearOverrideAmountCents
+          ? null
+          : (overrideAmountCents ?? this.overrideAmountCents),
+      overrideDescription: clearOverrideDescription
+          ? null
+          : (overrideDescription ?? this.overrideDescription),
+      overrideAccountId: clearOverrideAccountId
+          ? null
+          : (overrideAccountId ?? this.overrideAccountId),
+      overrideDestinationAccountId: clearOverrideDestinationAccountId
+          ? null
+          : (overrideDestinationAccountId ?? this.overrideDestinationAccountId),
+      overrideConceptId: clearOverrideConceptId
+          ? null
+          : (overrideConceptId ?? this.overrideConceptId),
+      overrideStatus: clearOverrideStatus
+          ? null
+          : (overrideStatus ?? this.overrideStatus),
     );
   }
 
@@ -94,6 +114,12 @@ class RecurrenceExceptionModel {
   factory RecurrenceExceptionModel.fromJson(Map<String, dynamic> json) {
     final rawOverrideDate = json['overrideDate'] as String?;
     final rawStatus = json['overrideStatus'] as String?;
+    final overrideAmountCents = json['overrideAmountCents'] as int?;
+    if (overrideAmountCents != null && overrideAmountCents <= 0) {
+      throw const FormatException(
+        'overrideAmountCents debe ser mayor que 0 si se especifica',
+      );
+    }
     return RecurrenceExceptionModel(
       id: json['id'] as String,
       ruleId: json['ruleId'] as String,
@@ -104,7 +130,7 @@ class RecurrenceExceptionModel {
       overrideDate: rawOverrideDate == null
           ? null
           : WeekCalculator.parseIsoDate(rawOverrideDate),
-      overrideAmountCents: json['overrideAmountCents'] as int?,
+      overrideAmountCents: overrideAmountCents,
       overrideDescription: json['overrideDescription'] as String?,
       overrideAccountId: json['overrideAccountId'] as String?,
       overrideDestinationAccountId:

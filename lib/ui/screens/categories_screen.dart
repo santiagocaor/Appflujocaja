@@ -109,7 +109,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
   }) async {
     final macrosOfSameType = <String>{
       for (final m in snapshot.macroCategories)
-        if (m.type == parentMacro.type) m.id,
+        if (!m.isArchived && m.type == parentMacro.type) m.id,
     };
     final availableCategories = snapshot.categories
         .where(
@@ -166,11 +166,11 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
   }) async {
     final macrosOfSameType = <String>{
       for (final m in snapshot.macroCategories)
-        if (m.type == parentMacro.type) m.id,
+        if (!m.isArchived && m.type == parentMacro.type) m.id,
     };
     final categoriesOfSameType = <String>{
       for (final c in snapshot.categories)
-        if (macrosOfSameType.contains(c.macroCategoryId)) c.id,
+        if (!c.isArchived && macrosOfSameType.contains(c.macroCategoryId)) c.id,
     };
     final availableSubs = snapshot.subcategories
         .where(
@@ -778,7 +778,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                     ],
                   ),
                 ),
-                if (!category.isArchived)
+                if (!macro.isArchived && !category.isArchived)
                   TextButton.icon(
                     key: ValueKey<String>('add_sub_${category.id}'),
                     onPressed: () => _openSubcategoryDialog(
@@ -935,7 +935,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                     ],
                   ),
                 ),
-                if (!sub.isArchived)
+                if (!macro.isArchived && !category.isArchived && !sub.isArchived)
                   TextButton.icon(
                     key: ValueKey<String>('add_concept_${sub.id}'),
                     onPressed: () => _openConceptDialog(
@@ -1415,6 +1415,7 @@ class _CategoryEditorDialogState extends State<_CategoryEditorDialog> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 DropdownButtonFormField<String>(
+                  isExpanded: true,
                   value: _macroCategoryId,
                   decoration: const InputDecoration(
                     labelText: 'Macro-categoría',
@@ -1424,7 +1425,10 @@ class _CategoryEditorDialogState extends State<_CategoryEditorDialog> {
                       .map(
                         (m) => DropdownMenuItem<String>(
                           value: m.id,
-                          child: Text(m.name),
+                          child: Text(
+                            m.name,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       )
                       .toList(),

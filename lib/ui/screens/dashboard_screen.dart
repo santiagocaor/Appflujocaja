@@ -906,8 +906,10 @@ class _BudgetAlertsCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 12,
+            runSpacing: 4,
             children: <Widget>[
               Text(
                 'Ejecutado: ${Money.format(item.spentCents)}',
@@ -1048,7 +1050,7 @@ class _BalanceTrendChartCard extends StatelessWidget {
     return LineChart(
       LineChartData(
         minX: 0,
-        maxX: math.max(0, points.length - 1).toDouble(),
+        maxX: points.length <= 1 ? 1.0 : (points.length - 1).toDouble(),
         minY: minY,
         maxY: maxY,
         gridData: FlGridData(
@@ -1573,20 +1575,22 @@ class _AccountsSummaryCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    'Saldos por cuenta',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'Saldos por cuenta',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                  ),
-                  Text(
-                    'Incluye transferencias entre cuentas (ej. abonos a Tarjeta de Crédito).',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ],
+                    Text(
+                      'Incluye transferencias entre cuentas (ej. abonos a Tarjeta de Crédito).',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -1636,35 +1640,46 @@ class _AccountsSummaryCard extends StatelessWidget {
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
               Text(
                 item.account.type.labelEs,
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: AppTheme.textSecondary,
                 ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ],
           ),
         ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: <Widget>[
-            Text(
-              'Real hoy: ${Money.format(item.realBalanceTodayCents)}',
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: realColor,
-                fontFeatures: AppTheme.tabularNumbers,
+        const SizedBox(width: 8),
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: <Widget>[
+              Text(
+                'Real hoy: ${Money.format(item.realBalanceTodayCents)}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: realColor,
+                  fontFeatures: AppTheme.tabularNumbers,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-            ),
-            Text(
-              'Fin de mes: ${Money.format(item.projectedEndOfMonthCents)}',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: projColor,
-                fontFeatures: AppTheme.tabularNumbers,
+              Text(
+                'Fin de mes: ${Money.format(item.projectedEndOfMonthCents)}',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: projColor,
+                  fontFeatures: AppTheme.tabularNumbers,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );

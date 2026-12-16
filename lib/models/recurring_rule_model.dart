@@ -70,7 +70,7 @@ class RecurringRuleModel {
            (frequency == RecurrenceFrequency.semiMonthly
                ? ((dayOfMonth ?? startDate.day) <= 15
                      ? (dayOfMonth ?? startDate.day) + 15
-                     : 15)
+                     : (dayOfMonth ?? startDate.day) - 15)
                : null);
 
   final String id;
@@ -109,8 +109,11 @@ class RecurringRuleModel {
     bool clearMaxOccurrences = false,
     RecurrenceFrequency? frequency,
     int? intervalDays,
+    bool clearIntervalDays = false,
     int? dayOfMonth,
+    bool clearDayOfMonth = false,
     int? secondDayOfMonth,
+    bool clearSecondDayOfMonth = false,
     int? amountCents,
     String? description,
     String? accountId,
@@ -129,9 +132,13 @@ class RecurringRuleModel {
           ? null
           : (maxOccurrences ?? this.maxOccurrences),
       frequency: frequency ?? this.frequency,
-      intervalDays: intervalDays ?? this.intervalDays,
-      dayOfMonth: dayOfMonth ?? this.dayOfMonth,
-      secondDayOfMonth: secondDayOfMonth ?? this.secondDayOfMonth,
+      intervalDays: clearIntervalDays
+          ? null
+          : (intervalDays ?? this.intervalDays),
+      dayOfMonth: clearDayOfMonth ? null : (dayOfMonth ?? this.dayOfMonth),
+      secondDayOfMonth: clearSecondDayOfMonth
+          ? null
+          : (secondDayOfMonth ?? this.secondDayOfMonth),
       amountCents: amountCents ?? this.amountCents,
       description: description ?? this.description,
       accountId: accountId ?? this.accountId,
@@ -163,23 +170,58 @@ class RecurringRuleModel {
 
   factory RecurringRuleModel.fromJson(Map<String, dynamic> json) {
     final rawEndDate = json['endDate'] as String?;
+    final type = TransactionType.fromJson(json['type'] as String);
+    final frequency = RecurrenceFrequency.fromJson(json['frequency'] as String);
+    final amountCents = json['amountCents'] as int;
+    final intervalDays = json['intervalDays'] as int?;
+    final maxOccurrences = json['maxOccurrences'] as int?;
+    final accountId = json['accountId'] as String;
+    final destinationAccountId = json['destinationAccountId'] as String?;
+    final conceptId = (json['conceptId'] ?? json['subcategoryId']) as String?;
+
+    if (amountCents <= 0) {
+      throw const FormatException('amountCents debe ser mayor que 0');
+    }
+    if (frequency == RecurrenceFrequency.everyXDays &&
+        (intervalDays == null || intervalDays <= 0)) {
+      throw const FormatException(
+        'intervalDays es obligatorio y > 0 para everyXDays',
+      );
+    }
+    if (maxOccurrences != null && maxOccurrences <= 0) {
+      throw const FormatException('maxOccurrences debe ser mayor que 0');
+    }
+    if (type == TransactionType.transfer) {
+      if (conceptId != null ||
+          destinationAccountId == null ||
+          destinationAccountId == accountId) {
+        throw const FormatException(
+          'Transferencia recurrente inválida (cuenta destino o concepto)',
+        );
+      }
+    } else if (conceptId == null || destinationAccountId != null) {
+      throw const FormatException(
+        'Regla recurrente de ingreso/gasto inválida (concepto o cuenta destino)',
+      );
+    }
+
     return RecurringRuleModel(
       id: json['id'] as String,
-      type: TransactionType.fromJson(json['type'] as String),
+      type: type,
       startDate: WeekCalculator.parseIsoDate(json['startDate'] as String),
       endDate: rawEndDate == null
           ? null
           : WeekCalculator.parseIsoDate(rawEndDate),
-      maxOccurrences: json['maxOccurrences'] as int?,
-      frequency: RecurrenceFrequency.fromJson(json['frequency'] as String),
-      intervalDays: json['intervalDays'] as int?,
+      maxOccurrences: maxOccurrences,
+      frequency: frequency,
+      intervalDays: intervalDays,
       dayOfMonth: json['dayOfMonth'] as int?,
       secondDayOfMonth: json['secondDayOfMonth'] as int?,
-      amountCents: json['amountCents'] as int,
+      amountCents: amountCents,
       description: json['description'] as String,
-      accountId: json['accountId'] as String,
-      destinationAccountId: json['destinationAccountId'] as String?,
-      conceptId: (json['conceptId'] ?? json['subcategoryId']) as String?,
+      accountId: accountId,
+      destinationAccountId: destinationAccountId,
+      conceptId: conceptId,
       defaultStatus: json['defaultStatus'] == null
           ? TransactionStatus.projected
           : TransactionStatus.fromJson(json['defaultStatus'] as String),

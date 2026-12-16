@@ -68,10 +68,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   void _initFromSnapshot(CashFlowSnapshot snapshot) {
-    for (final draft in _accountDrafts) {
-      draft.dispose();
-    }
+    final oldDrafts = List<_AccountDraft>.from(_accountDrafts);
     _accountDrafts.clear();
+    if (oldDrafts.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final draft in oldDrafts) {
+          draft.dispose();
+        }
+      });
+    }
 
     _selectedStartDate = WeekCalculator.startOfMonthBoundedWeek(
       snapshot.settings.startDate,
@@ -211,6 +216,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
       );
       Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error al guardar configuración: $e'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => _saving = false);
@@ -261,6 +275,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
         );
       }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error al restaurar ejemplo: $e'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => _saving = false);
@@ -297,6 +320,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
         );
       }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error al limpiar movimientos: $e'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => _saving = false);
@@ -305,15 +337,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _handleExportBackup() async {
+    if (_saving) return;
     final snapshot = ref.read(cashFlowDataProvider).valueOrNull;
     if (snapshot == null) return;
 
+    setState(() => _saving = true);
     final fileName = BackupService.suggestedFileName();
     final jsonContent = BackupService.encodeSnapshot(snapshot);
-    final exportResult = await BackupFileHelper.exportJsonFile(
-      fileName: fileName,
-      jsonContent: jsonContent,
-    );
+    BackupExportResult exportResult;
+    try {
+      exportResult = await BackupFileHelper.exportJsonFile(
+        fileName: fileName,
+        jsonContent: jsonContent,
+      );
+    } catch (_) {
+      exportResult = BackupExportResult(
+        fileName: fileName,
+        downloadedInBrowser: false,
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+    }
 
     if (!mounted) return;
     await showDialog<void>(
@@ -354,6 +400,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error al importar respaldo: $e'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => _saving = false);
@@ -489,10 +544,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   size: 20,
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  'Fecha de inicio de proyección',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
+                Expanded(
+                  child: Text(
+                    'Fecha de inicio de proyección',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ],
@@ -633,10 +690,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   size: 20,
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  'Umbral mínimo de alerta',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
+                Expanded(
+                  child: Text(
+                    'Umbral mínimo de alerta',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ],
@@ -878,10 +937,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   size: 20,
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  'Respaldo y restauración (JSON)',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
+                Expanded(
+                  child: Text(
+                    'Respaldo y restauración (JSON)',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ],
@@ -1388,9 +1449,13 @@ class _ImportBackupDialogState extends State<_ImportBackupDialog> {
   }
 
   Future<void> _loadSavedFiles() async {
-    final files = await BackupFileHelper.listSavedBackupFiles();
-    if (!mounted) return;
-    setState(() => _savedFiles = files);
+    try {
+      final files = await BackupFileHelper.listSavedBackupFiles();
+      if (!mounted) return;
+      setState(() => _savedFiles = files);
+    } catch (_) {
+      // Si falla la lectura del directorio local, continuar sin bloquear el diálogo.
+    }
   }
 
   @override
@@ -1400,12 +1465,17 @@ class _ImportBackupDialogState extends State<_ImportBackupDialog> {
   }
 
   Future<void> _pickBrowserFile() async {
-    final content = await BackupFileHelper.pickJsonFileContent();
-    if (content == null || !mounted) return;
-    setState(() {
-      _jsonController.text = content;
-      _errorMessage = null;
-    });
+    try {
+      final content = await BackupFileHelper.pickJsonFileContent();
+      if (content == null || !mounted) return;
+      setState(() {
+        _jsonController.text = content;
+        _errorMessage = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _errorMessage = 'No se pudo leer el archivo: $e');
+    }
   }
 
   Future<void> _loadSavedFile(SavedBackupFileEntry entry) async {

@@ -110,6 +110,12 @@ class CellDetailModalContent extends ConsumerWidget {
 
     final theme = Theme.of(context);
     final isBeforeStart = viewModel.isWeekBeforeStart(week);
+    final isConceptArchived =
+        !isTransfers &&
+        ((concept?.isArchived ?? false) ||
+            (subcategory?.isArchived ?? false) ||
+            (category?.isArchived ?? false) ||
+            (macroCategory?.isArchived ?? false));
     final cellData = isTransfers
         ? viewModel.cellForTransfers(week.key)
         : (concept != null
@@ -266,6 +272,15 @@ class CellDetailModalContent extends ConsumerWidget {
                     'Semana anterior a la fecha de inicio (${WeekCalculator.formatShortDate(viewModel.settings.startDate)}).',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.error,
+                    ),
+                  ),
+                )
+              else if (isConceptArchived)
+                Expanded(
+                  child: Text(
+                    'Concepto archivado: solo lectura. Puedes editar o eliminar los movimientos existentes arriba.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
                 )
@@ -433,7 +448,7 @@ class CellDetailModalContent extends ConsumerWidget {
       case _RecurrenceActionScope.thisAndFollowing:
         await notifier.deleteRecurringThisAndFollowing(
           originalRule: rule,
-          occurrenceOriginalDate: tx.originalOccurrenceDate!,
+          occurrenceOriginalDate: tx.originalOccurrenceDate ?? tx.date,
         );
       case _RecurrenceActionScope.all:
         await notifier.deleteEntireRecurringRule(rule.id);

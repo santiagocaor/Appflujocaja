@@ -316,9 +316,18 @@ class BackupService {
     final rawLegacyCategories = data['categories'];
     final categories = <CategoryModel>[];
     final subcategories = <SubcategoryModel>[];
-    if (rawLegacyCategories is List) {
+    if (rawLegacyCategories != null) {
+      if (rawLegacyCategories is! List) {
+        throw const BackupFormatException(
+          'El campo "categories" debe ser una lista JSON.',
+        );
+      }
       for (final item in rawLegacyCategories) {
-        if (item is! Map) continue;
+        if (item is! Map) {
+          throw const BackupFormatException(
+            'Elemento inválido dentro de "categories".',
+          );
+        }
         final map = Map<String, dynamic>.from(item);
         final oldId = map['id'] as String;
         final newCatId = 'cat_$oldId';
@@ -378,9 +387,18 @@ class BackupService {
     final rawSubs = data['subcategories'];
     final categories = <CategoryModel>[];
     final subcategories = <SubcategoryModel>[];
-    if (rawSubs is List) {
+    if (rawSubs != null) {
+      if (rawSubs is! List) {
+        throw const BackupFormatException(
+          'El campo "subcategories" debe ser una lista JSON.',
+        );
+      }
       for (final item in rawSubs) {
-        if (item is! Map) continue;
+        if (item is! Map) {
+          throw const BackupFormatException(
+            'Elemento inválido dentro de "subcategories".',
+          );
+        }
         final map = Map<String, dynamic>.from(item);
         final subId = map['id'] as String;
         final macroId = map['macroCategoryId'] as String;

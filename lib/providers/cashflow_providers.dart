@@ -196,8 +196,10 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
     required RecurringRuleModel rule,
   }) async {
     final repo = ref.read(cashFlowRepositoryProvider);
-    await repo.deleteTransaction(transactionId);
+    // Persistir primero la regla antes de eliminar la transacción original
+    // para evitar pérdida de datos si falla la escritura.
     await repo.saveRecurringRule(rule);
+    await repo.deleteTransaction(transactionId);
     final current = state.valueOrNull;
     if (current != null) {
       state = AsyncData(
@@ -227,13 +229,12 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
     }
 
     final ruleId = tx.recurringRuleId!;
-    final originalDate = tx.originalOccurrenceDate!;
-    final current = state.valueOrNull;
-    final existing = _findException(
-      current?.recurrenceExceptions ?? const <RecurrenceExceptionModel>[],
-      ruleId,
-      originalDate,
-    );
+    final originalDate = tx.originalOccurrenceDate ?? tx.date;
+    final repo = ref.read(cashFlowRepositoryProvider);
+    final allExceptions =
+        state.valueOrNull?.recurrenceExceptions ??
+        await repo.getRecurrenceExceptions();
+    final existing = _findException(allExceptions, ruleId, originalDate);
 
     final updatedException = existing != null
         ? existing.copyWith(
@@ -272,23 +273,40 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
     RecurrenceExceptionModel exception,
   ) async {
     final repo = ref.read(cashFlowRepositoryProvider);
+    final existingList =
+        state.valueOrNull?.recurrenceExceptions ??
+        await repo.getRecurrenceExceptions();
+
+    // Eliminar también en persistencia cualquier duplicado lógico por (ruleId, originalDate)
+    final duplicateIds = <String>{
+      for (final e in existingList)
+        if (e.id != exception.id &&
+            e.ruleId == exception.ruleId &&
+            WeekCalculator.isSameDay(e.originalDate, exception.originalDate))
+          e.id,
+    };
+
     await repo.saveRecurrenceException(exception);
-    final current = state.valueOrNull;
-    if (current != null) {
-      // Evitar duplicados lógicos por (ruleId, originalDate) si el id difiere.
-      final filtered = current.recurrenceExceptions
+    for (final dupId in duplicateIds) {
+      await repo.deleteRecurrenceException(dupId);
+    }
+
+    final latest = state.valueOrNull;
+    if (latest != null) {
+      final filtered = latest.recurrenceExceptions
           .where(
             (e) =>
                 e.id == exception.id ||
-                !(e.ruleId == exception.ruleId &&
-                    WeekCalculator.isSameDay(
-                      e.originalDate,
-                      exception.originalDate,
-                    )),
+                (!duplicateIds.contains(e.id) &&
+                    !(e.ruleId == exception.ruleId &&
+                        WeekCalculator.isSameDay(
+                          e.originalDate,
+                          exception.originalDate,
+                        ))),
           )
           .toList();
       state = AsyncData(
-        current.copyWith(
+        latest.copyWith(
           recurrenceExceptions: _upsertById(filtered, exception, (e) => e.id),
         ),
       );
@@ -309,13 +327,13 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
     String? newConceptId,
   }) async {
     final ruleId = originalInstance.recurringRuleId!;
-    final originalDate = originalInstance.originalOccurrenceDate!;
-    final current = state.valueOrNull;
-    final existing = _findException(
-      current?.recurrenceExceptions ?? const <RecurrenceExceptionModel>[],
-      ruleId,
-      originalDate,
-    );
+    final originalDate =
+        originalInstance.originalOccurrenceDate ?? originalInstance.date;
+    final repo = ref.read(cashFlowRepositoryProvider);
+    final allExceptions =
+        state.valueOrNull?.recurrenceExceptions ??
+        await repo.getRecurrenceExceptions();
+    final existing = _findException(allExceptions, ruleId, originalDate);
 
     final exception = RecurrenceExceptionModel(
       id: existing?.id ?? _exceptionId(ruleId, originalDate),
@@ -337,13 +355,12 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
   /// Elimina únicamente una ocurrencia de una serie recurrente mediante excepción `deleted`.
   Future<void> deleteSingleOccurrence(TransactionModel instance) async {
     final ruleId = instance.recurringRuleId!;
-    final originalDate = instance.originalOccurrenceDate!;
-    final current = state.valueOrNull;
-    final existing = _findException(
-      current?.recurrenceExceptions ?? const <RecurrenceExceptionModel>[],
-      ruleId,
-      originalDate,
-    );
+    final originalDate = instance.originalOccurrenceDate ?? instance.date;
+    final repo = ref.read(cashFlowRepositoryProvider);
+    final allExceptions =
+        state.valueOrNull?.recurrenceExceptions ??
+        await repo.getRecurrenceExceptions();
+    final existing = _findException(allExceptions, ruleId, originalDate);
 
     final exception = RecurrenceExceptionModel(
       id: existing?.id ?? _exceptionId(ruleId, originalDate),
@@ -357,25 +374,50 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
 
   /// Edita una recurrencia desde [occurrenceOriginalDate] en adelante ("esta y las siguientes").
   ///
-  /// - Si es la primera ocurrencia (`occurrenceOriginalDate <= originalRule.startDate`),
-  ///   actualiza la regla original directamente.
-  /// - Si es una ocurrencia posterior, trunca la regla anterior al día previo
-  ///   y crea la nueva regla a partir de los cambios, preservando el pasado intacto.
+  /// - Si no existen ocurrencias previas válidas (o la nueva fecha inicia antes
+  ///   de la regla original), actualiza la regla original directamente para evitar
+  ///   reglas zombi o solapamientos.
+  /// - Si existen ocurrencias previas, trunca la regla anterior al día previo
+  ///   al mínimo entre [occurrenceOriginalDate] y [newRule.startDate] y guarda la nueva.
   Future<void> editRecurringThisAndFollowing({
     required RecurringRuleModel originalRule,
     required DateTime occurrenceOriginalDate,
     required RecurringRuleModel newRule,
   }) async {
     final repo = ref.read(cashFlowRepositoryProvider);
-    final current = state.valueOrNull;
+    final engine = ref.read(recurrenceEngineProvider);
+    final snapshotBefore = state.valueOrNull ?? await repo.loadSnapshot();
     final normalizedOcc = WeekCalculator.dateOnly(occurrenceOriginalDate);
 
-    final exceptionsToRemove = (current?.recurrenceExceptions ??
-            const <RecurrenceExceptionModel>[])
+    // Corte seguro que evita solapamiento si newRule.startDate < normalizedOcc.
+    final splitPoint =
+        WeekCalculator.compareDates(newRule.startDate, normalizedOcc) < 0
+        ? newRule.startDate
+        : normalizedOcc;
+    final previousEnd = WeekCalculator.addDays(splitPoint, -1);
+
+    // Comprobar si la regla original tiene alguna ocurrencia real antes del corte
+    // (evita crear reglas "zombi" en monthly/semiMonthly).
+    final hasPriorOccurrences =
+        WeekCalculator.compareDates(previousEnd, originalRule.startDate) >= 0 &&
+        engine
+            .generateInstances(
+              rules: <RecurringRuleModel>[originalRule],
+              exceptions: const <RecurrenceExceptionModel>[],
+              rangeStart: originalRule.startDate,
+              rangeEnd: previousEnd,
+            )
+            .isNotEmpty;
+
+    // Preservar excepciones ya adelantadas al pasado (overrideDate < splitPoint).
+    final exceptionsToRemove = snapshotBefore.recurrenceExceptions
         .where(
           (e) =>
               e.ruleId == originalRule.id &&
-              WeekCalculator.compareDates(e.originalDate, normalizedOcc) >= 0,
+              WeekCalculator.compareDates(e.originalDate, splitPoint) >= 0 &&
+              (e.overrideDate == null ||
+                  WeekCalculator.compareDates(e.overrideDate!, splitPoint) >=
+                      0),
         )
         .toList();
 
@@ -383,22 +425,21 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
       await repo.deleteRecurrenceException(ex.id);
     }
 
-    final isFromStart =
-        WeekCalculator.compareDates(normalizedOcc, originalRule.startDate) <= 0;
+    final removeIds = <String>{for (final e in exceptionsToRemove) e.id};
 
-    if (isFromStart) {
+    if (!hasPriorOccurrences) {
       final updated = newRule.copyWith(id: originalRule.id);
       await repo.saveRecurringRule(updated);
-      if (current != null) {
-        final removeIds = <String>{for (final e in exceptionsToRemove) e.id};
+      final latest = state.valueOrNull;
+      if (latest != null) {
         state = AsyncData(
-          current.copyWith(
+          latest.copyWith(
             recurringRules: _upsertById(
-              current.recurringRules,
+              latest.recurringRules,
               updated,
               (r) => r.id,
             ),
-            recurrenceExceptions: current.recurrenceExceptions
+            recurrenceExceptions: latest.recurrenceExceptions
                 .where((e) => !removeIds.contains(e.id))
                 .toList(),
           ),
@@ -411,24 +452,24 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
 
     // Dividir la serie: acortar la regla original al día anterior y guardar la nueva.
     final truncatedPrevious = originalRule.copyWith(
-      endDate: WeekCalculator.addDays(normalizedOcc, -1),
+      endDate: previousEnd,
       clearMaxOccurrences: true,
     );
     await repo.saveRecurringRule(truncatedPrevious);
     await repo.saveRecurringRule(newRule);
 
-    if (current != null) {
-      final removeIds = <String>{for (final e in exceptionsToRemove) e.id};
+    final latest = state.valueOrNull;
+    if (latest != null) {
       var rules = _upsertById(
-        current.recurringRules,
+        latest.recurringRules,
         truncatedPrevious,
         (r) => r.id,
       );
       rules = _upsertById(rules, newRule, (r) => r.id);
       state = AsyncData(
-        current.copyWith(
+        latest.copyWith(
           recurringRules: rules,
-          recurrenceExceptions: current.recurrenceExceptions
+          recurrenceExceptions: latest.recurrenceExceptions
               .where((e) => !removeIds.contains(e.id))
               .toList(),
         ),
@@ -443,27 +484,42 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
     required RecurringRuleModel originalRule,
     required DateTime occurrenceOriginalDate,
   }) async {
+    final repo = ref.read(cashFlowRepositoryProvider);
+    final engine = ref.read(recurrenceEngineProvider);
     final normalizedOcc = WeekCalculator.dateOnly(occurrenceOriginalDate);
-    if (WeekCalculator.compareDates(normalizedOcc, originalRule.startDate) <=
-        0) {
+    final previousEnd = WeekCalculator.addDays(normalizedOcc, -1);
+
+    final hasPriorOccurrences =
+        WeekCalculator.compareDates(previousEnd, originalRule.startDate) >= 0 &&
+        engine
+            .generateInstances(
+              rules: <RecurringRuleModel>[originalRule],
+              exceptions: const <RecurrenceExceptionModel>[],
+              rangeStart: originalRule.startDate,
+              rangeEnd: previousEnd,
+            )
+            .isNotEmpty;
+
+    if (!hasPriorOccurrences) {
       await deleteEntireRecurringRule(originalRule.id);
       return;
     }
 
-    final repo = ref.read(cashFlowRepositoryProvider);
-    final current = state.valueOrNull;
-
+    final snapshotBefore = state.valueOrNull ?? await repo.loadSnapshot();
     final truncated = originalRule.copyWith(
-      endDate: WeekCalculator.addDays(normalizedOcc, -1),
+      endDate: previousEnd,
+      clearMaxOccurrences: true,
     );
     await repo.saveRecurringRule(truncated);
 
-    final exceptionsToRemove = (current?.recurrenceExceptions ??
-            const <RecurrenceExceptionModel>[])
+    final exceptionsToRemove = snapshotBefore.recurrenceExceptions
         .where(
           (e) =>
               e.ruleId == originalRule.id &&
-              WeekCalculator.compareDates(e.originalDate, normalizedOcc) >= 0,
+              WeekCalculator.compareDates(e.originalDate, normalizedOcc) >= 0 &&
+              (e.overrideDate == null ||
+                  WeekCalculator.compareDates(e.overrideDate!, normalizedOcc) >=
+                      0),
         )
         .toList();
 
@@ -471,16 +527,17 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
       await repo.deleteRecurrenceException(ex.id);
     }
 
-    if (current != null) {
+    final latest = state.valueOrNull;
+    if (latest != null) {
       final removeIds = <String>{for (final e in exceptionsToRemove) e.id};
       state = AsyncData(
-        current.copyWith(
+        latest.copyWith(
           recurringRules: _upsertById(
-            current.recurringRules,
+            latest.recurringRules,
             truncated,
             (r) => r.id,
           ),
-          recurrenceExceptions: current.recurrenceExceptions
+          recurrenceExceptions: latest.recurrenceExceptions
               .where((e) => !removeIds.contains(e.id))
               .toList(),
         ),
@@ -493,24 +550,24 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
   /// Elimina completamente una regla recurrente y todas sus excepciones.
   Future<void> deleteEntireRecurringRule(String ruleId) async {
     final repo = ref.read(cashFlowRepositoryProvider);
-    final current = state.valueOrNull;
+    final snapshotBefore = state.valueOrNull ?? await repo.loadSnapshot();
 
     await repo.deleteRecurringRule(ruleId);
-    final relatedExceptions = (current?.recurrenceExceptions ??
-            const <RecurrenceExceptionModel>[])
+    final relatedExceptions = snapshotBefore.recurrenceExceptions
         .where((e) => e.ruleId == ruleId)
         .toList();
     for (final ex in relatedExceptions) {
       await repo.deleteRecurrenceException(ex.id);
     }
 
-    if (current != null) {
+    final latest = state.valueOrNull;
+    if (latest != null) {
       state = AsyncData(
-        current.copyWith(
-          recurringRules: current.recurringRules
+        latest.copyWith(
+          recurringRules: latest.recurringRules
               .where((r) => r.id != ruleId)
               .toList(),
-          recurrenceExceptions: current.recurrenceExceptions
+          recurrenceExceptions: latest.recurrenceExceptions
               .where((e) => e.ruleId != ruleId)
               .toList(),
         ),
@@ -884,6 +941,7 @@ class MatrixViewModel {
     required this.monthTotalExpenseCents,
     required this.monthTotalTransferCents,
     required this.monthClosingBalanceCents,
+    required this.hasValidWeeksInMonth,
     required this.realBalanceTodayCents,
     required this.projectedEndOfMonthCents,
     required this.today,
@@ -933,6 +991,7 @@ class MatrixViewModel {
   final int monthTotalExpenseCents;
   final int monthTotalTransferCents;
   final int monthClosingBalanceCents;
+  final bool hasValidWeeksInMonth;
 
   final int realBalanceTodayCents;
   final int projectedEndOfMonthCents;
@@ -1085,14 +1144,40 @@ final matrixViewModelProvider = Provider<AsyncValue<MatrixViewModel>>((ref) {
     };
 
     // Ordenar árbol de 4 niveles: Macro-categoría -> Categoría -> Subcategoría -> Concepto.
-    // Incluye conceptos archivados SOLO si tienen movimientos visibles en el mes,
-    // para que nunca queden montos "fantasma" imposibles de ver o eliminar.
+    // Un nodo (o descendiente de un ancestro archivado) solo se muestra si está
+    // activamente vigente o si tiene movimientos visibles en el mes, para que
+    // archivar un padre oculte su subárbol sin dejar montos "fantasma".
     final conceptIdsWithVisibleTx = txByConceptWeek.keys.toSet();
+    final macroById = <String, MacroCategoryModel>{
+      for (final m in snapshot.macroCategories) m.id: m,
+    };
+    final catById = <String, CategoryModel>{
+      for (final c in snapshot.categories) c.id: c,
+    };
+    final subById = <String, SubcategoryModel>{
+      for (final s in snapshot.subcategories) s.id: s,
+    };
+
+    bool isCatArchivedOrAncestor(CategoryModel cat) =>
+        cat.isArchived || (macroById[cat.macroCategoryId]?.isArchived ?? false);
+
+    bool isSubArchivedOrAncestor(SubcategoryModel sub) {
+      final cat = catById[sub.categoryId];
+      return sub.isArchived || (cat != null && isCatArchivedOrAncestor(cat));
+    }
+
+    bool isConceptArchivedOrAncestor(ConceptModel concept) {
+      final sub = subById[concept.subcategoryId];
+      return concept.isArchived ||
+          (sub != null && isSubArchivedOrAncestor(sub));
+    }
 
     final visibleConcepts =
         snapshot.concepts
             .where(
-              (c) => !c.isArchived || conceptIdsWithVisibleTx.contains(c.id),
+              (c) =>
+                  !isConceptArchivedOrAncestor(c) ||
+                  conceptIdsWithVisibleTx.contains(c.id),
             )
             .toList()
           ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
@@ -1108,7 +1193,7 @@ final matrixViewModelProvider = Provider<AsyncValue<MatrixViewModel>>((ref) {
         snapshot.subcategories
             .where(
               (s) =>
-                  !s.isArchived ||
+                  !isSubArchivedOrAncestor(s) ||
                   (conceptsBySub[s.id]?.isNotEmpty ?? false),
             )
             .toList()
@@ -1132,7 +1217,7 @@ final matrixViewModelProvider = Provider<AsyncValue<MatrixViewModel>>((ref) {
         snapshot.categories
             .where(
               (c) =>
-                  !c.isArchived ||
+                  !isCatArchivedOrAncestor(c) ||
                   (subGroupsByCat[c.id]?.isNotEmpty ?? false),
             )
             .toList()
@@ -1254,6 +1339,7 @@ final matrixViewModelProvider = Provider<AsyncValue<MatrixViewModel>>((ref) {
       }
     }
 
+    final hasValidWeeksInMonth = firstValidOpening != null;
     final monthOpening = firstValidOpening ?? globalInitial;
     final monthClosing =
         lastValidClosing ?? (monthOpening + monthTotalIncome - monthTotalExpense);
@@ -1300,6 +1386,7 @@ final matrixViewModelProvider = Provider<AsyncValue<MatrixViewModel>>((ref) {
       monthTotalExpenseCents: monthTotalExpense,
       monthTotalTransferCents: monthTotalTransfer,
       monthClosingBalanceCents: monthClosing,
+      hasValidWeeksInMonth: hasValidWeeksInMonth,
       realBalanceTodayCents: realBalanceToday,
       projectedEndOfMonthCents: projectedEndOfMonth,
       today: today,

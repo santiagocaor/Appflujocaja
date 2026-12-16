@@ -124,19 +124,42 @@ class RecurrenceEngine {
         continue;
       }
 
+      final effectiveAmount =
+          (exception?.overrideAmountCents != null &&
+              exception!.overrideAmountCents! > 0)
+          ? exception.overrideAmountCents!
+          : rule.amountCents;
+
+      var effectiveAccountId = exception?.overrideAccountId ?? rule.accountId;
+      String? effectiveDestAccountId;
+      String? effectiveConceptId;
+
+      if (rule.type == TransactionType.transfer) {
+        effectiveDestAccountId =
+            exception?.overrideDestinationAccountId ??
+            rule.destinationAccountId;
+        if (effectiveDestAccountId == null ||
+            effectiveDestAccountId == effectiveAccountId) {
+          effectiveAccountId = rule.accountId;
+          effectiveDestAccountId = rule.destinationAccountId;
+        }
+        effectiveConceptId = null;
+      } else {
+        effectiveDestAccountId = null;
+        effectiveConceptId = exception?.overrideConceptId ?? rule.conceptId;
+      }
+
       instances.add(
         TransactionModel(
           id: 'rec_${rule.id}_$dateKey',
           type: rule.type,
           date: effectiveDate,
-          amountCents: exception?.overrideAmountCents ?? rule.amountCents,
+          amountCents: effectiveAmount,
           description: exception?.overrideDescription ?? rule.description,
           status: exception?.overrideStatus ?? rule.defaultStatus,
-          accountId: exception?.overrideAccountId ?? rule.accountId,
-          destinationAccountId:
-              exception?.overrideDestinationAccountId ??
-              rule.destinationAccountId,
-          conceptId: exception?.overrideConceptId ?? rule.conceptId,
+          accountId: effectiveAccountId,
+          destinationAccountId: effectiveDestAccountId,
+          conceptId: effectiveConceptId,
           recurringRuleId: rule.id,
           originalOccurrenceDate: occurrenceDate,
         ),
@@ -166,14 +189,16 @@ class RecurrenceEngine {
         return;
 
       case RecurrenceFrequency.everyXDays:
-        final step = rule.intervalDays!;
+        final step = rule.intervalDays;
+        if (step == null || step <= 0) return;
         yield* _iterateFixedStepDays(rule.startDate, step, limitEnd);
         return;
 
       case RecurrenceFrequency.semiMonthly:
         final rawFirst = (rule.dayOfMonth ?? rule.startDate.day).clamp(1, 31);
         final rawSecond =
-            (rule.secondDayOfMonth ?? (rawFirst <= 15 ? rawFirst + 15 : 15))
+            (rule.secondDayOfMonth ??
+                    (rawFirst <= 15 ? rawFirst + 15 : rawFirst - 15))
                 .clamp(1, 31);
         final baseTotalMonths =
             rule.startDate.year * 12 + (rule.startDate.month - 1);
@@ -242,6 +267,7 @@ class RecurrenceEngine {
     int stepDays,
     DateTime limitEnd,
   ) sync* {
+    if (stepDays <= 0) return;
     var step = 0;
     while (true) {
       final candidate = WeekCalculator.addDays(startDate, step * stepDays);

@@ -25,7 +25,8 @@ Future<BackupExportResult> exportJsonFile({
   web.document.body?.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  web.URL.revokeObjectURL(url);
+  // Diferir la revocación del Blob URL para evitar cancelar descargas en Safari/WebKit.
+  Timer(const Duration(seconds: 5), () => web.URL.revokeObjectURL(url));
 
   return BackupExportResult(fileName: fileName, downloadedInBrowser: true);
 }
@@ -36,25 +37,57 @@ Future<String?> pickJsonFileContent() async {
     ..type = 'file'
     ..accept = '.json,application/json';
 
-  input.onChange.listen((_) {
+  StreamSubscription<web.Event>? changeSub;
+  StreamSubscription<web.Event>? cancelSub;
+  StreamSubscription<web.Event>? focusSub;
+  Timer? focusFallbackTimer;
+
+  void finish(String? value) {
+    focusFallbackTimer?.cancel();
+    changeSub?.cancel();
+    cancelSub?.cancel();
+    focusSub?.cancel();
+    input.remove();
+    if (!completer.isCompleted) {
+      completer.complete(value);
+    }
+  }
+
+  changeSub = input.onChange.listen((_) {
+    focusFallbackTimer?.cancel();
     final files = input.files;
     if (files == null || files.length == 0) {
-      if (!completer.isCompleted) completer.complete(null);
+      finish(null);
       return;
     }
     final file = files.item(0);
     if (file == null) {
-      if (!completer.isCompleted) completer.complete(null);
+      finish(null);
       return;
     }
     final reader = web.FileReader();
     reader.onLoadEnd.listen((_) {
       final result = reader.error != null ? null : reader.result;
-      if (!completer.isCompleted) {
-        completer.complete(result?.dartify()?.toString());
-      }
+      finish(result?.dartify()?.toString());
     });
     reader.readAsText(file);
+  });
+
+  cancelSub = const web.EventStreamProvider<web.Event>('cancel')
+      .forElement(input)
+      .listen((_) => finish(null));
+
+  // Fallback para navegadores sin evento 'cancel' en <input type="file">
+  focusSub = const web.EventStreamProvider<web.Event>('focus')
+      .forTarget(web.window)
+      .listen((_) {
+    focusFallbackTimer?.cancel();
+    focusFallbackTimer = Timer(const Duration(milliseconds: 400), () {
+      final files = input.files;
+      if (files == null || files.length == 0) {
+        finish(null);
+      }
+    });
   });
 
   input.click();

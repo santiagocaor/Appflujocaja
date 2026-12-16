@@ -100,7 +100,9 @@ class TransactionModel {
     String? conceptId,
     bool clearConceptId = false,
     String? recurringRuleId,
+    bool clearRecurringRuleId = false,
     DateTime? originalOccurrenceDate,
+    bool clearOriginalOccurrenceDate = false,
   }) {
     return TransactionModel(
       id: id ?? this.id,
@@ -114,9 +116,12 @@ class TransactionModel {
           ? null
           : (destinationAccountId ?? this.destinationAccountId),
       conceptId: clearConceptId ? null : (conceptId ?? this.conceptId),
-      recurringRuleId: recurringRuleId ?? this.recurringRuleId,
-      originalOccurrenceDate:
-          originalOccurrenceDate ?? this.originalOccurrenceDate,
+      recurringRuleId: clearRecurringRuleId
+          ? null
+          : (recurringRuleId ?? this.recurringRuleId),
+      originalOccurrenceDate: clearOriginalOccurrenceDate
+          ? null
+          : (originalOccurrenceDate ?? this.originalOccurrenceDate),
     );
   }
 
@@ -138,16 +143,39 @@ class TransactionModel {
 
   factory TransactionModel.fromJson(Map<String, dynamic> json) {
     final rawOriginalDate = json['originalOccurrenceDate'] as String?;
+    final type = TransactionType.fromJson(json['type'] as String);
+    final amountCents = json['amountCents'] as int;
+    final accountId = json['accountId'] as String;
+    final destinationAccountId = json['destinationAccountId'] as String?;
+    final conceptId = (json['conceptId'] ?? json['subcategoryId']) as String?;
+
+    if (amountCents <= 0) {
+      throw const FormatException('amountCents debe ser mayor que 0');
+    }
+    if (type == TransactionType.transfer) {
+      if (conceptId != null ||
+          destinationAccountId == null ||
+          destinationAccountId == accountId) {
+        throw const FormatException(
+          'Transferencia inválida (cuenta destino o concepto)',
+        );
+      }
+    } else if (conceptId == null || destinationAccountId != null) {
+      throw const FormatException(
+        'Movimiento de ingreso/gasto inválido (concepto o cuenta destino)',
+      );
+    }
+
     return TransactionModel(
       id: json['id'] as String,
-      type: TransactionType.fromJson(json['type'] as String),
+      type: type,
       date: WeekCalculator.parseIsoDate(json['date'] as String),
-      amountCents: json['amountCents'] as int,
+      amountCents: amountCents,
       description: json['description'] as String,
       status: TransactionStatus.fromJson(json['status'] as String),
-      accountId: json['accountId'] as String,
-      destinationAccountId: json['destinationAccountId'] as String?,
-      conceptId: (json['conceptId'] ?? json['subcategoryId']) as String?,
+      accountId: accountId,
+      destinationAccountId: destinationAccountId,
+      conceptId: conceptId,
       recurringRuleId: json['recurringRuleId'] as String?,
       originalOccurrenceDate: rawOriginalDate == null
           ? null

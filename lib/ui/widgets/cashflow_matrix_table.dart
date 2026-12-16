@@ -951,8 +951,11 @@ class CashflowMatrixTable extends ConsumerWidget {
 
     final w = week!;
     final transferCell = viewModel.cellForTransfers(w.key);
+    final isBeforeStart = viewModel.isWeekBeforeStart(w);
     return Material(
-      color: transferBg,
+      color: isBeforeStart
+          ? AppTheme.surfaceMuted.withValues(alpha: 0.55)
+          : transferBg,
       child: InkWell(
         key: ValueKey<String>('cell_transfers_${w.key}'),
         hoverColor: AppTheme.transfer.withValues(alpha: 0.08),
@@ -963,23 +966,44 @@ class CashflowMatrixTable extends ConsumerWidget {
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: Text(
-              Money.format(transferCell.totalCents, emptyIfZero: true),
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontStyle: transferCell.hasProjected
-                    ? FontStyle.italic
-                    : FontStyle.normal,
-                fontWeight: FontWeight.w600,
-                fontFeatures: AppTheme.tabularNumbers,
-                color: transferCell.totalCents == 0
-                    ? AppTheme.textMuted
-                    : AppTheme.transfer,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: <Widget>[
+              if (!isBeforeStart && transferCell.hasOverdueProjected)
+                const Padding(
+                  padding: EdgeInsets.only(right: 4),
+                  child: Tooltip(
+                    message: 'Contiene transferencias proyectadas vencidas',
+                    child: Icon(
+                      Icons.schedule_rounded,
+                      size: 13,
+                      color: AppTheme.warning,
+                    ),
+                  ),
+                ),
+              Flexible(
+                child: Text(
+                  isBeforeStart
+                      ? '·'
+                      : Money.format(
+                          transferCell.totalCents,
+                          emptyIfZero: true,
+                        ),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontStyle: transferCell.hasProjected
+                        ? FontStyle.italic
+                        : FontStyle.normal,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: AppTheme.tabularNumbers,
+                    color: isBeforeStart || transferCell.totalCents == 0
+                        ? AppTheme.textMuted
+                        : AppTheme.transfer,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
+            ],
           ),
         ),
       ),
@@ -1034,14 +1058,16 @@ class CashflowMatrixTable extends ConsumerWidget {
 
     int? valueCents;
     if (isTotalCol) {
-      valueCents = switch (spec.kind) {
-        _MatrixRowKind.summaryOpening => viewModel.monthOpeningBalanceCents,
-        _MatrixRowKind.summaryIncome => viewModel.monthTotalIncomeCents,
-        _MatrixRowKind.summaryExpense => viewModel.monthTotalExpenseCents,
-        _MatrixRowKind.summaryNetFlow => viewModel.monthNetFlowCents,
-        _MatrixRowKind.summaryClosing => viewModel.monthClosingBalanceCents,
-        _ => null,
-      };
+      if (viewModel.hasValidWeeksInMonth) {
+        valueCents = switch (spec.kind) {
+          _MatrixRowKind.summaryOpening => viewModel.monthOpeningBalanceCents,
+          _MatrixRowKind.summaryIncome => viewModel.monthTotalIncomeCents,
+          _MatrixRowKind.summaryExpense => viewModel.monthTotalExpenseCents,
+          _MatrixRowKind.summaryNetFlow => viewModel.monthNetFlowCents,
+          _MatrixRowKind.summaryClosing => viewModel.monthClosingBalanceCents,
+          _ => null,
+        };
+      }
     } else {
       final week = viewModel.weeks[math.max(0, weekIndex)];
       final summary = viewModel.weeklySummaries[week.key];

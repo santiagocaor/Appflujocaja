@@ -95,28 +95,65 @@ class HiveCashFlowRepository implements CashFlowRepository {
       recurrenceExceptionsBox: recurrenceExceptionsBox,
     );
 
+    const schemaVersionKey = 'schema_version';
+    const currentSchemaVersion = '3';
+
     if (!settingsBox.containsKey(_settingsKey)) {
       final seed = (seedDataBuilder ?? MockSeedService.createSeedData)();
       await repo.replaceAll(seed);
-    } else if (macroCategoriesBox.isEmpty &&
-        conceptsBox.isEmpty &&
-        categoriesBox.isNotEmpty) {
-      await _migrateV1TwoLevelBoxes(
-        macroCategoriesBox: macroCategoriesBox,
-        categoriesBox: categoriesBox,
-        subcategoriesBox: subcategoriesBox,
-        conceptsBox: conceptsBox,
-      );
-    } else if (categoriesBox.isEmpty &&
-        macroCategoriesBox.isNotEmpty &&
-        subcategoriesBox.isNotEmpty) {
-      await _migrateV2ThreeLevelBoxes(
-        categoriesBox: categoriesBox,
-        subcategoriesBox: subcategoriesBox,
-      );
+    } else if (settingsBox.get(schemaVersionKey) != currentSchemaVersion) {
+      final hasLegacyV1Categories = _boxHasLegacyV1Categories(categoriesBox);
+      if (hasLegacyV1Categories &&
+          macroCategoriesBox.isEmpty &&
+          conceptsBox.isEmpty) {
+        await _migrateV1TwoLevelBoxes(
+          macroCategoriesBox: macroCategoriesBox,
+          categoriesBox: categoriesBox,
+          subcategoriesBox: subcategoriesBox,
+          conceptsBox: conceptsBox,
+        );
+      } else if (_boxHasLegacyV2Subcategories(subcategoriesBox)) {
+        await _migrateV2ThreeLevelBoxes(
+          categoriesBox: categoriesBox,
+          subcategoriesBox: subcategoriesBox,
+        );
+      }
+      await settingsBox.put(schemaVersionKey, currentSchemaVersion);
     }
 
     return repo;
+  }
+
+  static bool _boxHasLegacyV1Categories(Box<String> categoriesBox) {
+    for (final raw in categoriesBox.values) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map &&
+            decoded.containsKey('type') &&
+            !decoded.containsKey('macroCategoryId')) {
+          return true;
+        }
+      } catch (_) {
+        // Ignorar entradas corruptas al inspeccionar esquema
+      }
+    }
+    return false;
+  }
+
+  static bool _boxHasLegacyV2Subcategories(Box<String> subcategoriesBox) {
+    for (final raw in subcategoriesBox.values) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map &&
+            decoded['macroCategoryId'] is String &&
+            decoded['categoryId'] == null) {
+          return true;
+        }
+      } catch (_) {
+        // Ignorar entradas corruptas al inspeccionar esquema
+      }
+    }
+    return false;
   }
 
   /// Migra esquema v1 (`categories` con `type`, `subcategories` con `categoryId`)
@@ -199,19 +236,21 @@ class HiveCashFlowRepository implements CashFlowRepository {
       );
     }
 
-    await macroCategoriesBox.putAll(<String, String>{
-      for (final m in migratedMacros) m.id: jsonEncode(m.toJson()),
-    });
-    await categoriesBox.clear();
-    await categoriesBox.putAll(<String, String>{
-      for (final c in migratedCategories) c.id: jsonEncode(c.toJson()),
+    // Orden seguro: persistir primero los nuevos conceptos antes de sobrescribir
+    // subcategories/categories, y escribir macroCategories al final.
+    await conceptsBox.putAll(<String, String>{
+      for (final c in migratedConcepts) c.id: jsonEncode(c.toJson()),
     });
     await subcategoriesBox.clear();
     await subcategoriesBox.putAll(<String, String>{
       for (final s in migratedSubcategories) s.id: jsonEncode(s.toJson()),
     });
-    await conceptsBox.putAll(<String, String>{
-      for (final c in migratedConcepts) c.id: jsonEncode(c.toJson()),
+    await categoriesBox.clear();
+    await categoriesBox.putAll(<String, String>{
+      for (final c in migratedCategories) c.id: jsonEncode(c.toJson()),
+    });
+    await macroCategoriesBox.putAll(<String, String>{
+      for (final m in migratedMacros) m.id: jsonEncode(m.toJson()),
     });
   }
 
@@ -228,8 +267,9 @@ class HiveCashFlowRepository implements CashFlowRepository {
     for (final raw in subcategoriesBox.values) {
       final map = Map<String, dynamic>.from(jsonDecode(raw) as Map);
       final subId = map['id'] as String;
+      final existingCatId = map['categoryId'] as String?;
       final macroId = map['macroCategoryId'] as String?;
-      if (macroId == null) continue;
+      if (existingCatId != null || macroId == null) continue;
 
       final catId = 'cat_$subId';
       final name = map['name'] as String;
@@ -261,10 +301,10 @@ class HiveCashFlowRepository implements CashFlowRepository {
 
     if (migratedCategories.isEmpty) return;
 
+    // Usar putAll sin clear() para no borrar subcategorías ya migradas a v3.
     await categoriesBox.putAll(<String, String>{
       for (final c in migratedCategories) c.id: jsonEncode(c.toJson()),
     });
-    await subcategoriesBox.clear();
     await subcategoriesBox.putAll(<String, String>{
       for (final s in updatedSubcategories) s.id: jsonEncode(s.toJson()),
     });
@@ -489,10 +529,6 @@ class HiveCashFlowRepository implements CashFlowRepository {
     await _recurringRulesBox.clear();
     await _recurrenceExceptionsBox.clear();
 
-    await _settingsBox.put(
-      _settingsKey,
-      jsonEncode(snapshot.settings.toJson()),
-    );
     await _accountsBox.putAll(<String, String>{
       for (final a in snapshot.accounts) a.id: jsonEncode(a.toJson()),
     });
@@ -518,5 +554,11 @@ class HiveCashFlowRepository implements CashFlowRepository {
       for (final e in snapshot.recurrenceExceptions)
         e.id: jsonEncode(e.toJson()),
     });
+    // Escribir settings y schema_version al final para marcar commit completo.
+    await _settingsBox.put(
+      _settingsKey,
+      jsonEncode(snapshot.settings.toJson()),
+    );
+    await _settingsBox.put('schema_version', '3');
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -5,13 +7,16 @@ import 'package:uuid/uuid.dart';
 import '../../core/utils/category_icons.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/week_calculator.dart';
+import '../../models/account_model.dart';
 import '../../models/category_model.dart';
 import '../../models/concept_model.dart';
 import '../../models/macro_category_model.dart';
+import '../../models/recurrence_exception_model.dart';
 import '../../models/recurring_rule_model.dart';
 import '../../models/subcategory_model.dart';
 import '../../models/transaction_model.dart';
 import '../../providers/cashflow_providers.dart';
+import '../../services/recurrence_engine.dart';
 
 enum _FormMode { conceptMovement, transfer }
 
@@ -125,15 +130,17 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
   late _FormMode _mode;
   late DateTime _selectedDate;
   String? _selectedConceptId;
-  late String _selectedAccountId;
+  String? _selectedAccountId;
   String? _selectedDestinationAccountId;
   TransactionStatus _status = TransactionStatus.projected;
+  bool _statusTouchedByUser = false;
   RecurrenceFrequency _frequency = RecurrenceFrequency.once;
   _RecurrenceEndMode _endMode = _RecurrenceEndMode.never;
   DateTime? _endDate;
   bool _saving = false;
 
   late final List<_ConceptOption> _conceptOptions;
+  late final List<AccountModel> _availableAccounts;
 
   TransactionEditRequest? get _edit => widget.editRequest;
   bool get _isEditing => _edit != null;
@@ -153,7 +160,11 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
         for (final catGroup in macroGroup.categories)
           for (final subGroup in catGroup.subcategories)
             for (final concept in subGroup.concepts)
-              if (!concept.isArchived || concept.id == editingConceptId)
+              if ((!macroGroup.macroCategory.isArchived &&
+                      !catGroup.category.isArchived &&
+                      !subGroup.subcategory.isArchived &&
+                      !concept.isArchived) ||
+                  concept.id == editingConceptId)
                 (
                   concept: concept,
                   subcategory: subGroup.subcategory,
@@ -164,7 +175,11 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
         for (final catGroup in macroGroup.categories)
           for (final subGroup in catGroup.subcategories)
             for (final concept in subGroup.concepts)
-              if (!concept.isArchived || concept.id == editingConceptId)
+              if ((!macroGroup.macroCategory.isArchived &&
+                      !catGroup.category.isArchived &&
+                      !subGroup.subcategory.isArchived &&
+                      !concept.isArchived) ||
+                  concept.id == editingConceptId)
                 (
                   concept: concept,
                   subcategory: subGroup.subcategory,
@@ -173,9 +188,26 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
                 ),
     ];
 
-    final accounts = widget.viewModel.accounts;
     final startDate = widget.viewModel.settings.startDate;
     final edit = widget.editRequest;
+
+    // Construir lista de cuentas disponibles incluyendo las cuentas históricas
+    // (aunque estén archivadas) si estamos editando un movimiento que las referencia.
+    final accountList = List<AccountModel>.from(widget.viewModel.accounts);
+    if (edit != null) {
+      for (final refId in <String?>[
+        edit.transaction.accountId,
+        edit.transaction.destinationAccountId,
+      ]) {
+        if (refId != null && !accountList.any((a) => a.id == refId)) {
+          final historical = widget.viewModel.accountsById[refId];
+          if (historical != null) {
+            accountList.add(historical);
+          }
+        }
+      }
+    }
+    _availableAccounts = List<AccountModel>.unmodifiable(accountList);
 
     if (edit != null) {
       final tx = edit.transaction;
@@ -188,13 +220,22 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
       _amountController.text = Money.formatForInput(tx.amountCents);
       _descriptionController.text = tx.description;
       _selectedAccountId =
-          accounts.any((a) => a.id == tx.accountId)
-              ? tx.accountId
-              : accounts.first.id;
-      _selectedDestinationAccountId = tx.destinationAccountId ??
-          (accounts.length > 1
-              ? accounts.firstWhere((a) => a.id != _selectedAccountId).id
-              : null);
+          _availableAccounts.any((a) => a.id == tx.accountId)
+          ? tx.accountId
+          : (_availableAccounts.isNotEmpty
+                ? _availableAccounts.first.id
+                : null);
+      if (tx.destinationAccountId != null &&
+          _availableAccounts.any((a) => a.id == tx.destinationAccountId)) {
+        _selectedDestinationAccountId = tx.destinationAccountId;
+      } else {
+        final otherAccounts = _availableAccounts
+            .where((a) => a.id != _selectedAccountId)
+            .toList();
+        _selectedDestinationAccountId = otherAccounts.isNotEmpty
+            ? otherAccounts.first.id
+            : null;
+      }
       _status = tx.status;
 
       // Si editamos una sola ocurrencia recurrente, filtrar/mantener mismo tipo si aplica
@@ -226,7 +267,21 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
           _endDate = rule.endDate;
         } else if (rule.maxOccurrences != null) {
           _endMode = _RecurrenceEndMode.afterCount;
-          _maxOccurrencesController.text = rule.maxOccurrences.toString();
+          final occDate = tx.originalOccurrenceDate ?? tx.date;
+          final beforeOcc = WeekCalculator.addDays(occDate, -1);
+          final priorCount =
+              WeekCalculator.compareDates(beforeOcc, rule.startDate) >= 0
+              ? const RecurrenceEngine()
+                    .generateInstances(
+                      rules: <RecurringRuleModel>[rule],
+                      exceptions: const <RecurrenceExceptionModel>[],
+                      rangeStart: rule.startDate,
+                      rangeEnd: beforeOcc,
+                    )
+                    .length
+              : 0;
+          final remaining = math.max(1, rule.maxOccurrences! - priorCount);
+          _maxOccurrencesController.text = remaining.toString();
         } else {
           _endMode = _RecurrenceEndMode.never;
         }
@@ -246,11 +301,17 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
         : proposedDate;
 
     _selectedConceptId =
-        widget.initialConceptId ??
-        (_conceptOptions.isNotEmpty ? _conceptOptions.first.concept.id : null);
+        (widget.initialConceptId != null &&
+            _conceptOptions.any((o) => o.concept.id == widget.initialConceptId))
+        ? widget.initialConceptId
+        : (_conceptOptions.isNotEmpty ? _conceptOptions.first.concept.id : null);
 
-    _selectedAccountId = accounts.first.id;
-    _selectedDestinationAccountId = accounts.length > 1 ? accounts[1].id : null;
+    _selectedAccountId = _availableAccounts.isNotEmpty
+        ? _availableAccounts.first.id
+        : null;
+    _selectedDestinationAccountId = _availableAccounts.length > 1
+        ? _availableAccounts[1].id
+        : null;
 
     _status =
         WeekCalculator.compareDates(_selectedDate, widget.viewModel.today) <= 0
@@ -300,27 +361,66 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
 
   Future<void> _pickDate() async {
     final startDate = widget.viewModel.settings.startDate;
+    final lastYear = math.max(
+      math.max(startDate.year + 10, _selectedDate.year + 5),
+      widget.viewModel.today.year + 10,
+    );
+    final lastDate = DateTime(lastYear, 12, 31);
+    final safeInitial =
+        WeekCalculator.compareDates(_selectedDate, startDate) < 0
+        ? startDate
+        : (WeekCalculator.compareDates(_selectedDate, lastDate) > 0
+              ? lastDate
+              : _selectedDate);
+
     final picked = await showDatePicker(
       context: context,
       locale: const Locale('es', 'CO'),
-      initialDate: _selectedDate,
+      initialDate: safeInitial,
       firstDate: startDate,
-      lastDate: DateTime(startDate.year + 10, 12, 31),
+      lastDate: lastDate,
     );
     if (picked != null) {
       setState(() {
         _selectedDate = WeekCalculator.dateOnly(picked);
+        if (_endDate != null &&
+            WeekCalculator.compareDates(_endDate!, _selectedDate) < 0) {
+          _endDate = _selectedDate;
+        }
+        if (!_isEditing && !_statusTouchedByUser) {
+          _status =
+              (_frequency != RecurrenceFrequency.once ||
+                  WeekCalculator.compareDates(
+                        _selectedDate,
+                        widget.viewModel.today,
+                      ) >
+                      0)
+              ? TransactionStatus.projected
+              : TransactionStatus.actual;
+        }
       });
     }
   }
 
   Future<void> _pickEndDate() async {
+    final endLastYear = math.max(
+      _selectedDate.year + 10,
+      (_endDate?.year ?? _selectedDate.year) + 5,
+    );
+    final endLastDate = DateTime(endLastYear, 12, 31);
+    final proposed = _endDate ?? WeekCalculator.addDays(_selectedDate, 30);
+    final safeInitial = WeekCalculator.compareDates(proposed, _selectedDate) < 0
+        ? _selectedDate
+        : (WeekCalculator.compareDates(proposed, endLastDate) > 0
+              ? endLastDate
+              : proposed);
+
     final picked = await showDatePicker(
       context: context,
       locale: const Locale('es', 'CO'),
-      initialDate: _endDate ?? WeekCalculator.addDays(_selectedDate, 30),
+      initialDate: safeInitial,
       firstDate: _selectedDate,
-      lastDate: DateTime(_selectedDate.year + 10, 12, 31),
+      lastDate: endLastDate,
     );
     if (picked != null) {
       setState(() {
@@ -352,6 +452,17 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
       return;
     }
 
+    if (_selectedAccountId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Crea o selecciona al menos una cuenta en Configuración antes de registrar movimientos.',
+          ),
+        ),
+      );
+      return;
+    }
+
     if (_mode == _FormMode.transfer) {
       if (_selectedDestinationAccountId == null ||
           _selectedDestinationAccountId == _selectedAccountId) {
@@ -372,6 +483,17 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
     }
 
     final TransactionType resolvedType;
+    if (_selectedAccountId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Crea o selecciona al menos una cuenta en Configuración antes de registrar movimientos.',
+          ),
+        ),
+      );
+      return;
+    }
+
     if (_mode == _FormMode.transfer) {
       resolvedType = TransactionType.transfer;
     } else {
@@ -404,7 +526,7 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
                 amountCents: amountCents,
                 description: description,
                 status: _status,
-                accountId: _selectedAccountId,
+                accountId: _selectedAccountId!,
                 destinationAccountId: _mode == _FormMode.transfer
                     ? _selectedDestinationAccountId
                     : null,
@@ -434,7 +556,7 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
               newAmountCents: amountCents,
               newDescription: description,
               newStatus: _status,
-              newAccountId: _selectedAccountId,
+              newAccountId: _selectedAccountId!,
               newDestinationAccountId: _mode == _FormMode.transfer
                   ? _selectedDestinationAccountId
                   : null,
@@ -453,7 +575,9 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
             if (rule == null) return;
             await notifier.editRecurringThisAndFollowing(
               originalRule: edit.recurringRule!,
-              occurrenceOriginalDate: edit.transaction.originalOccurrenceDate!,
+              occurrenceOriginalDate:
+                  edit.transaction.originalOccurrenceDate ??
+                  edit.transaction.date,
               newRule: rule,
             );
         }
@@ -473,7 +597,7 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
           amountCents: amountCents,
           description: description,
           status: _status,
-          accountId: _selectedAccountId,
+          accountId: _selectedAccountId!,
           destinationAccountId: _mode == _FormMode.transfer
               ? _selectedDestinationAccountId
               : null,
@@ -526,6 +650,30 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
     DateTime? endDate;
     int? maxOccurrences;
     if (_endMode == _RecurrenceEndMode.onDate) {
+      if (_endDate == null) {
+        setState(() => _saving = false);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Selecciona una fecha de fin para la serie.'),
+            ),
+          );
+        }
+        return null;
+      }
+      if (WeekCalculator.compareDates(_endDate!, _selectedDate) < 0) {
+        setState(() => _saving = false);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'La fecha de fin no puede ser anterior a la fecha de inicio.',
+              ),
+            ),
+          );
+        }
+        return null;
+      }
       endDate = _endDate;
     } else if (_endMode == _RecurrenceEndMode.afterCount) {
       maxOccurrences = int.tryParse(_maxOccurrencesController.text.trim());
@@ -576,7 +724,7 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
       secondDayOfMonth: secondDayOfMonth,
       amountCents: amountCents,
       description: description,
-      accountId: _selectedAccountId,
+      accountId: _selectedAccountId!,
       destinationAccountId: _mode == _FormMode.transfer
           ? _selectedDestinationAccountId
           : null,
@@ -604,7 +752,7 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final accounts = widget.viewModel.accounts;
+    final accounts = _availableAccounts;
     final conceptOption = _currentConceptOption;
     final availableConcepts = _availableConceptOptions;
 
@@ -728,7 +876,23 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
                           .toList(),
                       onChanged: (value) {
                         if (value != null) {
-                          setState(() => _frequency = value);
+                          setState(() {
+                            _frequency = value;
+                            if (!_statusTouchedByUser) {
+                              if (value != RecurrenceFrequency.once) {
+                                _status = TransactionStatus.projected;
+                              } else if (!_isEditing) {
+                                _status =
+                                    WeekCalculator.compareDates(
+                                          _selectedDate,
+                                          widget.viewModel.today,
+                                        ) <=
+                                        0
+                                    ? TransactionStatus.actual
+                                    : TransactionStatus.projected;
+                              }
+                            }
+                          });
                         }
                       },
                     ),
@@ -1044,7 +1208,11 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
                         .map(
                           (acc) => DropdownMenuItem<String>(
                             value: acc.id,
-                            child: Text('${acc.name} (${acc.type.labelEs})'),
+                            child: Text(
+                              acc.isArchived
+                                  ? '${acc.name} (${acc.type.labelEs} · Archivada)'
+                                  : '${acc.name} (${acc.type.labelEs})',
+                            ),
                           ),
                         )
                         .toList(),
@@ -1052,6 +1220,12 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
                       if (value != null) {
                         setState(() => _selectedAccountId = value);
                       }
+                    },
+                    validator: (value) {
+                      if (value == null || value.isEmpty) {
+                        return 'Selecciona una cuenta';
+                      }
+                      return null;
                     },
                   ),
 
@@ -1069,7 +1243,11 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
                           .map(
                             (acc) => DropdownMenuItem<String>(
                               value: acc.id,
-                              child: Text('${acc.name} (${acc.type.labelEs})'),
+                              child: Text(
+                                acc.isArchived
+                                    ? '${acc.name} (${acc.type.labelEs} · Archivada)'
+                                    : '${acc.name} (${acc.type.labelEs})',
+                              ),
                             ),
                           )
                           .toList(),
@@ -1113,7 +1291,10 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
                     ],
                     selected: <TransactionStatus>{_status},
                     onSelectionChanged: (selection) {
-                      setState(() => _status = selection.first);
+                      setState(() {
+                        _statusTouchedByUser = true;
+                        _status = selection.first;
+                      });
                     },
                   ),
                 ],
