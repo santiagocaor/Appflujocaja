@@ -139,4 +139,84 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'Limpiar movimientos elimina transacciones y recurrencias conservando estructura, y muestra conceptos archivados con movimientos',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 1280);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final fixedToday = DateTime(2026, 12, 14);
+      final baseSeed = MockSeedService.createSeedData(
+        referenceToday: fixedToday,
+      );
+      // Archivamos el concepto "Salario" aunque sigue teniendo la regla recurrente activa
+      final seedWithArchivedSalary = baseSeed.copyWith(
+        concepts: baseSeed.concepts
+            .map(
+              (c) => c.id == MockSeedService.conceptSalaryId
+                  ? c.copyWith(isArchived: true)
+                  : c,
+            )
+            .toList(),
+      );
+      final repo = InMemoryCashFlowRepository(
+        initialData: seedWithArchivedSalary,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: <Override>[
+            todayProvider.overrideWithValue(fixedToday),
+            cashFlowRepositoryProvider.overrideWithValue(repo),
+          ],
+          child: const AppFlujocaja(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // El concepto archivado con movimientos visibles aparece etiquetado para poder borrarlo
+      expect(find.text('Salario (Archivado)'), findsOneWidget);
+
+      // Abrir Configuración y ejecutar "Limpiar movimientos" reiniciando saldos a CA$0
+      await tester.tap(
+        find.byKey(const ValueKey<String>('open_settings_button')),
+      );
+      await tester.pumpAndSettle();
+
+      final clearBtn = find.byKey(
+        const ValueKey<String>('settings_clear_movements_button'),
+      );
+      await tester.ensureVisible(clearBtn);
+      await tester.tap(clearBtn);
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('clear_movements_reset_balances')),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('confirm_clear_movements_button')),
+      );
+      await tester.pumpAndSettle();
+
+      final saved = await repo.loadSnapshot();
+      expect(saved.transactions, isEmpty);
+      expect(saved.recurringRules, isEmpty);
+      expect(saved.recurrenceExceptions, isEmpty);
+      expect(saved.macroCategories, isNotEmpty);
+      expect(saved.categories, isNotEmpty);
+      expect(saved.subcategories, isNotEmpty);
+      expect(saved.concepts, isNotEmpty);
+      expect(
+        saved.accounts.every((a) => a.initialBalanceCents == 0),
+        isTrue,
+      );
+    },
+  );
 }

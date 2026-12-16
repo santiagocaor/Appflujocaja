@@ -733,6 +733,28 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
     state = AsyncData(seed);
   }
 
+  /// Elimina todos los movimientos manuales, reglas recurrentes y excepciones
+  /// conservando la estructura jerárquica y las cuentas.
+  Future<void> clearAllMovements({
+    bool resetAccountBalancesToZero = false,
+  }) async {
+    final repo = ref.read(cashFlowRepositoryProvider);
+    final current = state.valueOrNull ?? await repo.loadSnapshot();
+    final updatedAccounts = resetAccountBalancesToZero
+        ? current.accounts
+              .map((a) => a.copyWith(initialBalanceCents: 0))
+              .toList()
+        : current.accounts;
+    final cleared = current.copyWith(
+      accounts: List<AccountModel>.unmodifiable(updatedAccounts),
+      transactions: const <TransactionModel>[],
+      recurringRules: const <RecurringRuleModel>[],
+      recurrenceExceptions: const <RecurrenceExceptionModel>[],
+    );
+    await repo.replaceAll(cleared);
+    state = AsyncData(cleared);
+  }
+
   /// Reemplaza todo el estado persistido por un respaldo validado (Fase 5).
   Future<void> importSnapshot(CashFlowSnapshot snapshot) async {
     final repo = ref.read(cashFlowRepositoryProvider);
@@ -1062,29 +1084,38 @@ final matrixViewModelProvider = Provider<AsyncValue<MatrixViewModel>>((ref) {
         weekEntry.key: buildCellData(weekEntry.value),
     };
 
-    // Ordenar árbol activo de 4 niveles: Macro-categoría -> Categoría -> Subcategoría -> Concepto.
-    final activeMacros =
-        snapshot.macroCategories.where((m) => !m.isArchived).toList()
-          ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
-    final activeCats =
-        snapshot.categories.where((c) => !c.isArchived).toList()
-          ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
-    final activeSubs =
-        snapshot.subcategories.where((s) => !s.isArchived).toList()
-          ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
-    final activeConcepts =
-        snapshot.concepts.where((c) => !c.isArchived).toList()
+    // Ordenar árbol de 4 niveles: Macro-categoría -> Categoría -> Subcategoría -> Concepto.
+    // Incluye conceptos archivados SOLO si tienen movimientos visibles en el mes,
+    // para que nunca queden montos "fantasma" imposibles de ver o eliminar.
+    final conceptIdsWithVisibleTx = txByConceptWeek.keys.toSet();
+
+    final visibleConcepts =
+        snapshot.concepts
+            .where(
+              (c) => !c.isArchived || conceptIdsWithVisibleTx.contains(c.id),
+            )
+            .toList()
           ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
 
     final conceptsBySub = <String, List<ConceptModel>>{};
-    for (final concept in activeConcepts) {
+    for (final concept in visibleConcepts) {
       conceptsBySub
           .putIfAbsent(concept.subcategoryId, () => <ConceptModel>[])
           .add(concept);
     }
 
+    final visibleSubs =
+        snapshot.subcategories
+            .where(
+              (s) =>
+                  !s.isArchived ||
+                  (conceptsBySub[s.id]?.isNotEmpty ?? false),
+            )
+            .toList()
+          ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+
     final subGroupsByCat = <String, List<SubcategoryGroup>>{};
-    for (final sub in activeSubs) {
+    for (final sub in visibleSubs) {
       subGroupsByCat
           .putIfAbsent(sub.categoryId, () => <SubcategoryGroup>[])
           .add(
@@ -1097,8 +1128,18 @@ final matrixViewModelProvider = Provider<AsyncValue<MatrixViewModel>>((ref) {
           );
     }
 
+    final visibleCats =
+        snapshot.categories
+            .where(
+              (c) =>
+                  !c.isArchived ||
+                  (subGroupsByCat[c.id]?.isNotEmpty ?? false),
+            )
+            .toList()
+          ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+
     final catGroupsByMacro = <String, List<CategoryGroup>>{};
-    for (final cat in activeCats) {
+    for (final cat in visibleCats) {
       catGroupsByMacro
           .putIfAbsent(cat.macroCategoryId, () => <CategoryGroup>[])
           .add(
@@ -1111,10 +1152,20 @@ final matrixViewModelProvider = Provider<AsyncValue<MatrixViewModel>>((ref) {
           );
     }
 
+    final visibleMacros =
+        snapshot.macroCategories
+            .where(
+              (m) =>
+                  !m.isArchived ||
+                  (catGroupsByMacro[m.id]?.isNotEmpty ?? false),
+            )
+            .toList()
+          ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+
     final incomeGroups = <MacroCategoryGroup>[];
     final expenseGroups = <MacroCategoryGroup>[];
 
-    for (final macro in activeMacros) {
+    for (final macro in visibleMacros) {
       final group = MacroCategoryGroup(
         macroCategory: macro,
         categories: List<CategoryGroup>.unmodifiable(

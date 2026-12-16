@@ -754,9 +754,16 @@ class CashflowMatrixTable extends ConsumerWidget {
               ),
               Expanded(
                 child: Text(
-                  concept.name,
+                  concept.isArchived
+                      ? '${concept.name} (Archivado)'
+                      : concept.name,
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppTheme.textPrimary,
+                    color: concept.isArchived
+                        ? AppTheme.textMuted
+                        : AppTheme.textPrimary,
+                    fontStyle: concept.isArchived
+                        ? FontStyle.italic
+                        : FontStyle.normal,
                     fontWeight: FontWeight.w500,
                   ),
                   maxLines: 1,

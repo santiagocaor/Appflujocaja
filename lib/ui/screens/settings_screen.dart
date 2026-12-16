@@ -268,6 +268,42 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  Future<void> _confirmClearAllMovements() async {
+    final result = await showDialog<_ClearMovementsResult>(
+      context: context,
+      builder: (ctx) => const _ClearMovementsDialog(),
+    );
+
+    if (result == null || !mounted) return;
+
+    setState(() => _saving = true);
+    try {
+      await ref
+          .read(cashFlowDataProvider.notifier)
+          .clearAllMovements(
+            resetAccountBalancesToZero: result.resetBalancesToZero,
+          );
+      final freshSnapshot = ref.read(cashFlowDataProvider).valueOrNull;
+      if (freshSnapshot != null && mounted) {
+        setState(() {
+          _initFromSnapshot(freshSnapshot);
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Movimientos y recurrencias eliminados. ¡Listo para empezar desde cero!',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+    }
+  }
+
   Future<void> _handleExportBackup() async {
     final snapshot = ref.read(cashFlowDataProvider).valueOrNull;
     if (snapshot == null) return;
@@ -881,6 +917,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   icon: const Icon(Icons.restore, size: 18),
                   label: const Text('Restaurar ejemplo'),
                 ),
+                OutlinedButton.icon(
+                  key: const ValueKey<String>('settings_clear_movements_button'),
+                  onPressed: _saving ? null : _confirmClearAllMovements,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppTheme.expense,
+                    side: BorderSide(
+                      color: AppTheme.expense.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  icon: const Icon(Icons.cleaning_services_outlined, size: 18),
+                  label: const Text('Limpiar movimientos (empezar en cero)'),
+                ),
               ],
             ),
           ],
@@ -949,6 +997,83 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ClearMovementsResult {
+  const _ClearMovementsResult({required this.resetBalancesToZero});
+
+  final bool resetBalancesToZero;
+}
+
+class _ClearMovementsDialog extends StatefulWidget {
+  const _ClearMovementsDialog();
+
+  @override
+  State<_ClearMovementsDialog> createState() => _ClearMovementsDialogState();
+}
+
+class _ClearMovementsDialogState extends State<_ClearMovementsDialog> {
+  bool _resetBalancesToZero = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: const Text('Limpiar todos los movimientos'),
+      content: SizedBox(
+        width: 440,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text(
+              'Se eliminarán todos los movimientos manuales, reglas recurrentes '
+              'y excepciones (incluyendo los de conceptos archivados o datos '
+              'anteriores de ejemplo).',
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Tus cuentas y tu estructura de 4 niveles (Macro-categorías, '
+              'Categorías, Subcategorías y Conceptos) se conservarán intactas.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            CheckboxListTile(
+              key: const ValueKey<String>('clear_movements_reset_balances'),
+              contentPadding: EdgeInsets.zero,
+              value: _resetBalancesToZero,
+              onChanged: (v) =>
+                  setState(() => _resetBalancesToZero = v ?? false),
+              title: const Text(
+                'También poner saldos iniciales de cuentas en CA\$0',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+              ),
+              controlAffinity: ListTileControlAffinity.leading,
+            ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          key: const ValueKey<String>('confirm_clear_movements_button'),
+          onPressed: () => Navigator.of(context).pop(
+            _ClearMovementsResult(resetBalancesToZero: _resetBalancesToZero),
+          ),
+          style: FilledButton.styleFrom(
+            backgroundColor: AppTheme.expense,
+            foregroundColor: Colors.white,
+          ),
+          child: const Text('Limpiar todo'),
+        ),
+      ],
     );
   }
 }

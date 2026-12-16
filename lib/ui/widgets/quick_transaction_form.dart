@@ -147,27 +147,30 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
   void initState() {
     super.initState();
 
+    final editingConceptId = widget.editRequest?.transaction.conceptId;
     _conceptOptions = <_ConceptOption>[
       for (final macroGroup in widget.viewModel.incomeGroups)
         for (final catGroup in macroGroup.categories)
           for (final subGroup in catGroup.subcategories)
             for (final concept in subGroup.concepts)
-              (
-                concept: concept,
-                subcategory: subGroup.subcategory,
-                category: catGroup.category,
-                macroCategory: macroGroup.macroCategory,
-              ),
+              if (!concept.isArchived || concept.id == editingConceptId)
+                (
+                  concept: concept,
+                  subcategory: subGroup.subcategory,
+                  category: catGroup.category,
+                  macroCategory: macroGroup.macroCategory,
+                ),
       for (final macroGroup in widget.viewModel.expenseGroups)
         for (final catGroup in macroGroup.categories)
           for (final subGroup in catGroup.subcategories)
             for (final concept in subGroup.concepts)
-              (
-                concept: concept,
-                subcategory: subGroup.subcategory,
-                category: catGroup.category,
-                macroCategory: macroGroup.macroCategory,
-              ),
+              if (!concept.isArchived || concept.id == editingConceptId)
+                (
+                  concept: concept,
+                  subcategory: subGroup.subcategory,
+                  category: catGroup.category,
+                  macroCategory: macroGroup.macroCategory,
+                ),
     ];
 
     final accounts = widget.viewModel.accounts;
