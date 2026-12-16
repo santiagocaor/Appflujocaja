@@ -217,107 +217,179 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
     await ref.read(cashFlowDataProvider.notifier).saveConcept(model);
   }
 
+  bool _isConceptReferenced(CashFlowSnapshot snapshot, String conceptId) {
+    return snapshot.transactions.any((t) => t.conceptId == conceptId) ||
+        snapshot.recurringRules.any((r) => r.conceptId == conceptId) ||
+        snapshot.recurrenceExceptions.any(
+          (e) => e.overrideConceptId == conceptId,
+        );
+  }
+
   Future<void> _handleDeleteOrArchiveMacro(
     CashFlowSnapshot snapshot,
-    MacroCategoryModel macro,
-  ) async {
+    MacroCategoryModel macro, {
+    bool forceDelete = false,
+  }) async {
     final notifier = ref.read(cashFlowDataProvider.notifier);
-    if (macro.isArchived) {
+    if (macro.isArchived && !forceDelete) {
       await notifier.saveMacroCategory(macro.copyWith(isArchived: false));
       return;
     }
 
-    final hasChildren = snapshot.categories.any(
-      (c) => c.macroCategoryId == macro.id,
+    final childCats = snapshot.categories
+        .where((c) => c.macroCategoryId == macro.id)
+        .toList();
+    final catIds = <String>{for (final c in childCats) c.id};
+    final childSubs = snapshot.subcategories
+        .where((s) => catIds.contains(s.categoryId))
+        .toList();
+    final subIds = <String>{for (final s in childSubs) s.id};
+    final childConcepts = snapshot.concepts
+        .where((c) => subIds.contains(c.subcategoryId))
+        .toList();
+
+    final hasMovements = childConcepts.any(
+      (c) => _isConceptReferenced(snapshot, c.id),
     );
+
+    final childrenSummary =
+        childCats.isEmpty && childSubs.isEmpty && childConcepts.isEmpty
+        ? null
+        : 'También eliminará ${childCats.length} categoría(s), '
+              '${childSubs.length} subcategoría(s) y '
+              '${childConcepts.length} concepto(s) sin movimientos.';
 
     final confirmed = await _confirmArchiveOrDelete(
       entityLabel: 'Macro-categoría "${macro.name}"',
-      canDeletePermanently: !hasChildren,
+      canDeletePermanently: !hasMovements,
+      deleteDetails: childrenSummary,
       reasonForArchive:
-          'Contiene categorías asociadas. Se archivará para ocultar sus filas '
-          'sin perder el historial.',
+          'Contiene conceptos con movimientos o recurrencias asociadas. '
+          'Se archivará para ocultar sus filas sin perder el historial.',
     );
     if (confirmed != true) return;
 
-    if (hasChildren) {
+    if (hasMovements) {
       await notifier.saveMacroCategory(macro.copyWith(isArchived: true));
     } else {
+      for (final concept in childConcepts) {
+        await notifier.deleteConcept(concept.id);
+      }
+      for (final sub in childSubs) {
+        await notifier.deleteSubcategory(sub.id);
+      }
+      for (final cat in childCats) {
+        await notifier.deleteCategory(cat.id);
+      }
       await notifier.deleteMacroCategory(macro.id);
     }
   }
 
   Future<void> _handleDeleteOrArchiveCategory(
     CashFlowSnapshot snapshot,
-    CategoryModel cat,
-  ) async {
+    CategoryModel cat, {
+    bool forceDelete = false,
+  }) async {
     final notifier = ref.read(cashFlowDataProvider.notifier);
-    if (cat.isArchived) {
+    if (cat.isArchived && !forceDelete) {
       await notifier.saveCategory(cat.copyWith(isArchived: false));
       return;
     }
 
-    final hasChildren = snapshot.subcategories.any(
-      (s) => s.categoryId == cat.id,
+    final childSubs = snapshot.subcategories
+        .where((s) => s.categoryId == cat.id)
+        .toList();
+    final subIds = <String>{for (final s in childSubs) s.id};
+    final childConcepts = snapshot.concepts
+        .where((c) => subIds.contains(c.subcategoryId))
+        .toList();
+
+    final hasMovements = childConcepts.any(
+      (c) => _isConceptReferenced(snapshot, c.id),
     );
+
+    final childrenSummary = childSubs.isEmpty && childConcepts.isEmpty
+        ? null
+        : 'También eliminará ${childSubs.length} subcategoría(s) y '
+              '${childConcepts.length} concepto(s) sin movimientos.';
 
     final confirmed = await _confirmArchiveOrDelete(
       entityLabel: 'Categoría "${cat.name}"',
-      canDeletePermanently: !hasChildren,
+      canDeletePermanently: !hasMovements,
+      deleteDetails: childrenSummary,
       reasonForArchive:
-          'Contiene subcategorías asociadas. Se archivará para conservar el historial.',
+          'Contiene conceptos con movimientos o recurrencias asociadas. '
+          'Se archivará para conservar el historial.',
     );
     if (confirmed != true) return;
 
-    if (hasChildren) {
+    if (hasMovements) {
       await notifier.saveCategory(cat.copyWith(isArchived: true));
     } else {
+      for (final concept in childConcepts) {
+        await notifier.deleteConcept(concept.id);
+      }
+      for (final sub in childSubs) {
+        await notifier.deleteSubcategory(sub.id);
+      }
       await notifier.deleteCategory(cat.id);
     }
   }
 
   Future<void> _handleDeleteOrArchiveSubcategory(
     CashFlowSnapshot snapshot,
-    SubcategoryModel sub,
-  ) async {
+    SubcategoryModel sub, {
+    bool forceDelete = false,
+  }) async {
     final notifier = ref.read(cashFlowDataProvider.notifier);
-    if (sub.isArchived) {
+    if (sub.isArchived && !forceDelete) {
       await notifier.saveSubcategory(sub.copyWith(isArchived: false));
       return;
     }
 
-    final hasChildren = snapshot.concepts.any((c) => c.subcategoryId == sub.id);
+    final childConcepts = snapshot.concepts
+        .where((c) => c.subcategoryId == sub.id)
+        .toList();
+    final hasMovements = childConcepts.any(
+      (c) => _isConceptReferenced(snapshot, c.id),
+    );
+
+    final childrenSummary = childConcepts.isEmpty
+        ? null
+        : 'También eliminará ${childConcepts.length} concepto(s) sin movimientos.';
+
     final confirmed = await _confirmArchiveOrDelete(
       entityLabel: 'Subcategoría "${sub.name}"',
-      canDeletePermanently: !hasChildren,
+      canDeletePermanently: !hasMovements,
+      deleteDetails: childrenSummary,
       reasonForArchive:
-          'Contiene conceptos asociados. Se archivará para conservar el historial.',
+          'Contiene conceptos con movimientos o recurrencias asociadas. '
+          'Se archivará para conservar el historial.',
     );
     if (confirmed != true) return;
 
-    if (hasChildren) {
+    if (hasMovements) {
       await notifier.saveSubcategory(sub.copyWith(isArchived: true));
     } else {
+      for (final concept in childConcepts) {
+        await notifier.deleteConcept(concept.id);
+      }
       await notifier.deleteSubcategory(sub.id);
     }
   }
 
   Future<void> _handleDeleteOrArchiveConcept(
     CashFlowSnapshot snapshot,
-    ConceptModel concept,
-  ) async {
+    ConceptModel concept, {
+    bool forceDelete = false,
+  }) async {
     final notifier = ref.read(cashFlowDataProvider.notifier);
-    if (concept.isArchived) {
+    if (concept.isArchived && !forceDelete) {
       await notifier.saveConcept(concept.copyWith(isArchived: false));
       return;
     }
 
-    final isReferenced =
-        snapshot.transactions.any((t) => t.conceptId == concept.id) ||
-        snapshot.recurringRules.any((r) => r.conceptId == concept.id) ||
-        snapshot.recurrenceExceptions.any(
-          (e) => e.overrideConceptId == concept.id,
-        );
+    final isReferenced = _isConceptReferenced(snapshot, concept.id);
 
     final confirmed = await _confirmArchiveOrDelete(
       entityLabel: 'Concepto "${concept.name}"',
@@ -339,7 +411,12 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
     required String entityLabel,
     required bool canDeletePermanently,
     required String reasonForArchive,
+    String? deleteDetails,
   }) {
+    final deleteMessage = deleteDetails == null
+        ? 'Esta acción eliminará permanentemente $entityLabel. ¿Continuar?'
+        : 'Esta acción eliminará permanentemente $entityLabel.\n\n'
+              '$deleteDetails ¿Continuar?';
     return showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -347,9 +424,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
           canDeletePermanently ? 'Eliminar $entityLabel' : 'Archivar $entityLabel',
         ),
         content: Text(
-          canDeletePermanently
-              ? 'Esta acción eliminará permanentemente $entityLabel. ¿Continuar?'
-              : reasonForArchive,
+          canDeletePermanently ? deleteMessage : reasonForArchive,
         ),
         actions: <Widget>[
           TextButton(
@@ -425,12 +500,30 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
           ),
         ),
         data: (snapshot) {
-          final macros = snapshot.macroCategories
-              .where(
-                (m) =>
-                    m.type == _selectedType &&
-                    (_showArchived || !m.isArchived),
-              )
+          final macrosOfType = snapshot.macroCategories
+              .where((m) => m.type == _selectedType)
+              .toList();
+          final macroIdsOfType = <String>{for (final m in macrosOfType) m.id};
+          final catsOfType = snapshot.categories
+              .where((c) => macroIdsOfType.contains(c.macroCategoryId))
+              .toList();
+          final catIdsOfType = <String>{for (final c in catsOfType) c.id};
+          final subsOfType = snapshot.subcategories
+              .where((s) => catIdsOfType.contains(s.categoryId))
+              .toList();
+          final subIdsOfType = <String>{for (final s in subsOfType) s.id};
+          final conceptsOfType = snapshot.concepts
+              .where((c) => subIdsOfType.contains(c.subcategoryId))
+              .toList();
+
+          final archivedCount =
+              macrosOfType.where((m) => m.isArchived).length +
+              catsOfType.where((c) => c.isArchived).length +
+              subsOfType.where((s) => s.isArchived).length +
+              conceptsOfType.where((c) => c.isArchived).length;
+
+          final macros = macrosOfType
+              .where((m) => _showArchived || !m.isArchived)
               .toList()
             ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
 
@@ -473,6 +566,55 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                           ),
                           textAlign: TextAlign.center,
                         ),
+                        if (archivedCount > 0) ...<Widget>[
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.surfaceSubtle,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: AppTheme.borderSubtle),
+                            ),
+                            child: Row(
+                              children: <Widget>[
+                                const Icon(
+                                  Icons.inventory_2_outlined,
+                                  size: 16,
+                                  color: AppTheme.textSecondary,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _showArchived
+                                        ? 'Mostrando $archivedCount elemento(s) archivado(s).'
+                                        : 'Hay $archivedCount elemento(s) archivado(s) oculto(s).',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: AppTheme.textSecondary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                TextButton(
+                                  key: const ValueKey<String>(
+                                    'banner_toggle_archived',
+                                  ),
+                                  onPressed: () => setState(
+                                    () => _showArchived = !_showArchived,
+                                  ),
+                                  style: TextButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  child: Text(
+                                    _showArchived ? 'Ocultar' : 'Mostrar',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -641,6 +783,22 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                   tooltip: 'Editar macro-categoría',
                   visualDensity: VisualDensity.compact,
                 ),
+                if (macro.isArchived)
+                  IconButton(
+                    key: ValueKey<String>('force_delete_macro_${macro.id}'),
+                    onPressed: () => _handleDeleteOrArchiveMacro(
+                      snapshot,
+                      macro,
+                      forceDelete: true,
+                    ),
+                    icon: Icon(
+                      Icons.delete_forever_outlined,
+                      size: 18,
+                      color: theme.colorScheme.error,
+                    ),
+                    tooltip: 'Eliminar permanentemente',
+                    visualDensity: VisualDensity.compact,
+                  ),
                 IconButton(
                   key: ValueKey<String>('delete_macro_${macro.id}'),
                   onPressed: () =>
@@ -803,6 +961,22 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                   tooltip: 'Editar categoría',
                   visualDensity: VisualDensity.compact,
                 ),
+                if (category.isArchived)
+                  IconButton(
+                    key: ValueKey<String>('force_delete_cat_${category.id}'),
+                    onPressed: () => _handleDeleteOrArchiveCategory(
+                      snapshot,
+                      category,
+                      forceDelete: true,
+                    ),
+                    icon: Icon(
+                      Icons.delete_forever_outlined,
+                      size: 17,
+                      color: theme.colorScheme.error,
+                    ),
+                    tooltip: 'Eliminar permanentemente',
+                    visualDensity: VisualDensity.compact,
+                  ),
                 IconButton(
                   key: ValueKey<String>('delete_cat_${category.id}'),
                   onPressed: () =>
@@ -961,6 +1135,22 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                   tooltip: 'Editar subcategoría',
                   visualDensity: VisualDensity.compact,
                 ),
+                if (sub.isArchived)
+                  IconButton(
+                    key: ValueKey<String>('force_delete_sub_${sub.id}'),
+                    onPressed: () => _handleDeleteOrArchiveSubcategory(
+                      snapshot,
+                      sub,
+                      forceDelete: true,
+                    ),
+                    icon: Icon(
+                      Icons.delete_forever_outlined,
+                      size: 16,
+                      color: theme.colorScheme.error,
+                    ),
+                    tooltip: 'Eliminar permanentemente',
+                    visualDensity: VisualDensity.compact,
+                  ),
                 IconButton(
                   key: ValueKey<String>('delete_sub_${sub.id}'),
                   onPressed: () =>
@@ -1080,6 +1270,22 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
             tooltip: 'Editar concepto',
             visualDensity: VisualDensity.compact,
           ),
+          if (concept.isArchived)
+            IconButton(
+              key: ValueKey<String>('force_delete_concept_${concept.id}'),
+              onPressed: () => _handleDeleteOrArchiveConcept(
+                snapshot,
+                concept,
+                forceDelete: true,
+              ),
+              icon: Icon(
+                Icons.delete_forever_outlined,
+                size: 16,
+                color: theme.colorScheme.error,
+              ),
+              tooltip: 'Eliminar permanentemente',
+              visualDensity: VisualDensity.compact,
+            ),
           IconButton(
             key: ValueKey<String>('delete_concept_${concept.id}'),
             onPressed: () => _handleDeleteOrArchiveConcept(snapshot, concept),
