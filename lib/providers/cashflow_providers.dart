@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/utils/week_calculator.dart';
 import '../models/account_model.dart';
 import '../models/app_settings_model.dart';
+import '../models/category_model.dart';
 import '../models/concept_model.dart';
 import '../models/macro_category_model.dart';
 import '../models/recurrence_exception_model.dart';
@@ -106,6 +107,35 @@ class CollapsedNodesNotifier extends Notifier<Set<String>> {
   }
 
   bool isCollapsed(String nodeKey) => state.contains(nodeKey);
+
+  /// Aplica una vista agrupada rápida por nivel jerárquico:
+  /// - `1`: solo Macro-categorías visibles (colapsa todas las Macro-categorías)
+  /// - `2`: hasta Categorías (expande Macros, colapsa Categorías)
+  /// - `3`: hasta Subcategorías (expande Macros y Categorías, colapsa Subcategorías)
+  /// - `4`: detalle completo hasta Conceptos (expande todo)
+  void applyGroupingLevel(int maxLevel, MatrixViewModel viewModel) {
+    final next = <String>{};
+    final allMacros = <MacroCategoryGroup>[
+      ...viewModel.incomeGroups,
+      ...viewModel.expenseGroups,
+    ];
+    for (final macroGroup in allMacros) {
+      if (maxLevel <= 1) {
+        next.add('macro_${macroGroup.macroCategory.id}');
+      }
+      for (final catGroup in macroGroup.categories) {
+        if (maxLevel <= 2) {
+          next.add('cat_${catGroup.category.id}');
+        }
+        for (final subGroup in catGroup.subcategories) {
+          if (maxLevel <= 3) {
+            next.add('sub_${subGroup.subcategory.id}');
+          }
+        }
+      }
+    }
+    state = next;
+  }
 }
 
 final collapsedNodesProvider =
@@ -528,6 +558,36 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
     }
   }
 
+  Future<void> saveCategory(CategoryModel category) async {
+    final repo = ref.read(cashFlowRepositoryProvider);
+    await repo.saveCategory(category);
+    final current = state.valueOrNull;
+    if (current != null) {
+      state = AsyncData(
+        current.copyWith(
+          categories: _upsertById(current.categories, category, (c) => c.id),
+        ),
+      );
+    } else {
+      ref.invalidateSelf();
+    }
+  }
+
+  Future<void> deleteCategory(String id) async {
+    final repo = ref.read(cashFlowRepositoryProvider);
+    await repo.deleteCategory(id);
+    final current = state.valueOrNull;
+    if (current != null) {
+      state = AsyncData(
+        current.copyWith(
+          categories: current.categories.where((c) => c.id != id).toList(),
+        ),
+      );
+    } else {
+      ref.invalidateSelf();
+    }
+  }
+
   Future<void> saveSubcategory(SubcategoryModel subcategory) async {
     final repo = ref.read(cashFlowRepositoryProvider);
     await repo.saveSubcategory(subcategory);
@@ -749,7 +809,7 @@ class MatrixCellData {
   final bool hasOverdueProjected;
 }
 
-/// Subcategoría (nivel 2) agrupada con sus conceptos activos (nivel 3).
+/// Subcategoría (nivel 3) agrupada con sus conceptos activos (nivel 4).
 class SubcategoryGroup {
   const SubcategoryGroup({required this.subcategory, required this.concepts});
 
@@ -757,15 +817,23 @@ class SubcategoryGroup {
   final List<ConceptModel> concepts;
 }
 
-/// Macro-categoría (nivel 1) agrupada con sus subcategorías activas (nivel 2).
+/// Categoría (nivel 2) agrupada con sus subcategorías activas (nivel 3).
+class CategoryGroup {
+  const CategoryGroup({required this.category, required this.subcategories});
+
+  final CategoryModel category;
+  final List<SubcategoryGroup> subcategories;
+}
+
+/// Macro-categoría (nivel 1) agrupada con sus categorías activas (nivel 2).
 class MacroCategoryGroup {
   const MacroCategoryGroup({
     required this.macroCategory,
-    required this.subcategories,
+    required this.categories,
   });
 
   final MacroCategoryModel macroCategory;
-  final List<SubcategoryGroup> subcategories;
+  final List<CategoryGroup> categories;
 }
 
 /// Modelo de vista completo para renderizar la matriz de un mes seleccionado.
@@ -783,9 +851,11 @@ class MatrixViewModel {
     required this.conceptCells,
     required this.transferCells,
     required this.subcategoryWeekTotals,
+    required this.categoryWeekTotals,
     required this.macroCategoryWeekTotals,
     required this.conceptMonthTotals,
     required this.subcategoryMonthTotals,
+    required this.categoryMonthTotals,
     required this.macroCategoryMonthTotals,
     required this.monthOpeningBalanceCents,
     required this.monthTotalIncomeCents,
@@ -806,7 +876,7 @@ class MatrixViewModel {
   final List<MacroCategoryGroup> incomeGroups;
   final List<MacroCategoryGroup> expenseGroups;
 
-  /// Clave = `week.key` (lunes `YYYY-MM-DD`). Null si la semana es anterior a `startDate`.
+  /// Clave = `week.key` (inicio de tramo `YYYY-MM-DD`). Null si la semana es anterior a `startDate`.
   final Map<String, WeeklyBalanceSummary> weeklySummaries;
 
   /// `[conceptId][weekKey]` -> [MatrixCellData]
@@ -818,6 +888,9 @@ class MatrixViewModel {
   /// `[subcategoryId][weekKey]` -> suma en centavos
   final Map<String, Map<String, int>> subcategoryWeekTotals;
 
+  /// `[categoryId][weekKey]` -> suma en centavos
+  final Map<String, Map<String, int>> categoryWeekTotals;
+
   /// `[macroCategoryId][weekKey]` -> suma en centavos
   final Map<String, Map<String, int>> macroCategoryWeekTotals;
 
@@ -826,6 +899,9 @@ class MatrixViewModel {
 
   /// `[subcategoryId]` -> suma en las semanas del mes de la matriz
   final Map<String, int> subcategoryMonthTotals;
+
+  /// `[categoryId]` -> suma en las semanas del mes de la matriz
+  final Map<String, int> categoryMonthTotals;
 
   /// `[macroCategoryId]` -> suma en las semanas del mes de la matriz
   final Map<String, int> macroCategoryMonthTotals;
@@ -852,6 +928,10 @@ class MatrixViewModel {
 
   int totalForSubcategoryWeek(String subcategoryId, String weekKey) {
     return subcategoryWeekTotals[subcategoryId]?[weekKey] ?? 0;
+  }
+
+  int totalForCategoryWeek(String categoryId, String weekKey) {
+    return categoryWeekTotals[categoryId]?[weekKey] ?? 0;
   }
 
   int totalForMacroCategoryWeek(String macroCategoryId, String weekKey) {
@@ -982,9 +1062,12 @@ final matrixViewModelProvider = Provider<AsyncValue<MatrixViewModel>>((ref) {
         weekEntry.key: buildCellData(weekEntry.value),
     };
 
-    // Ordenar árbol activo de 3 niveles: Macro-categoría -> Subcategoría -> Concepto.
+    // Ordenar árbol activo de 4 niveles: Macro-categoría -> Categoría -> Subcategoría -> Concepto.
     final activeMacros =
         snapshot.macroCategories.where((m) => !m.isArchived).toList()
+          ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    final activeCats =
+        snapshot.categories.where((c) => !c.isArchived).toList()
           ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
     final activeSubs =
         snapshot.subcategories.where((s) => !s.isArchived).toList()
@@ -1000,15 +1083,29 @@ final matrixViewModelProvider = Provider<AsyncValue<MatrixViewModel>>((ref) {
           .add(concept);
     }
 
-    final subGroupsByMacro = <String, List<SubcategoryGroup>>{};
+    final subGroupsByCat = <String, List<SubcategoryGroup>>{};
     for (final sub in activeSubs) {
-      subGroupsByMacro
-          .putIfAbsent(sub.macroCategoryId, () => <SubcategoryGroup>[])
+      subGroupsByCat
+          .putIfAbsent(sub.categoryId, () => <SubcategoryGroup>[])
           .add(
             SubcategoryGroup(
               subcategory: sub,
               concepts: List<ConceptModel>.unmodifiable(
                 conceptsBySub[sub.id] ?? const <ConceptModel>[],
+              ),
+            ),
+          );
+    }
+
+    final catGroupsByMacro = <String, List<CategoryGroup>>{};
+    for (final cat in activeCats) {
+      catGroupsByMacro
+          .putIfAbsent(cat.macroCategoryId, () => <CategoryGroup>[])
+          .add(
+            CategoryGroup(
+              category: cat,
+              subcategories: List<SubcategoryGroup>.unmodifiable(
+                subGroupsByCat[cat.id] ?? const <SubcategoryGroup>[],
               ),
             ),
           );
@@ -1020,8 +1117,8 @@ final matrixViewModelProvider = Provider<AsyncValue<MatrixViewModel>>((ref) {
     for (final macro in activeMacros) {
       final group = MacroCategoryGroup(
         macroCategory: macro,
-        subcategories: List<SubcategoryGroup>.unmodifiable(
-          subGroupsByMacro[macro.id] ?? const <SubcategoryGroup>[],
+        categories: List<CategoryGroup>.unmodifiable(
+          catGroupsByMacro[macro.id] ?? const <CategoryGroup>[],
         ),
       );
       if (macro.type == MacroCategoryType.income) {
@@ -1031,11 +1128,13 @@ final matrixViewModelProvider = Provider<AsyncValue<MatrixViewModel>>((ref) {
       }
     }
 
-    // Calcular totales por Concepto, Subcategoría y Macro-categoría (semanal y mensual).
+    // Calcular totales en los 4 niveles (semanal y mensual).
     final subcategoryWeekTotals = <String, Map<String, int>>{};
+    final categoryWeekTotals = <String, Map<String, int>>{};
     final macroCategoryWeekTotals = <String, Map<String, int>>{};
     final conceptMonthTotals = <String, int>{};
     final subcategoryMonthTotals = <String, int>{};
+    final categoryMonthTotals = <String, int>{};
     final macroCategoryMonthTotals = <String, int>{};
 
     for (final macroGroup in <MacroCategoryGroup>[
@@ -1045,27 +1144,38 @@ final matrixViewModelProvider = Provider<AsyncValue<MatrixViewModel>>((ref) {
       var macroMonthTotal = 0;
       final macroWeekMap = <String, int>{};
 
-      for (final subGroup in macroGroup.subcategories) {
-        var subMonthTotal = 0;
-        final subWeekMap = <String, int>{};
+      for (final catGroup in macroGroup.categories) {
+        var catMonthTotal = 0;
+        final catWeekMap = <String, int>{};
 
-        for (final week in weeks) {
-          var subWeekTotal = 0;
-          for (final concept in subGroup.concepts) {
-            final cellTotal =
-                conceptCells[concept.id]?[week.key]?.totalCents ?? 0;
-            subWeekTotal += cellTotal;
-            conceptMonthTotals[concept.id] =
-                (conceptMonthTotals[concept.id] ?? 0) + cellTotal;
+        for (final subGroup in catGroup.subcategories) {
+          var subMonthTotal = 0;
+          final subWeekMap = <String, int>{};
+
+          for (final week in weeks) {
+            var subWeekTotal = 0;
+            for (final concept in subGroup.concepts) {
+              final cellTotal =
+                  conceptCells[concept.id]?[week.key]?.totalCents ?? 0;
+              subWeekTotal += cellTotal;
+              conceptMonthTotals[concept.id] =
+                  (conceptMonthTotals[concept.id] ?? 0) + cellTotal;
+            }
+            subWeekMap[week.key] = subWeekTotal;
+            subMonthTotal += subWeekTotal;
+            catWeekMap[week.key] = (catWeekMap[week.key] ?? 0) + subWeekTotal;
+            macroWeekMap[week.key] =
+                (macroWeekMap[week.key] ?? 0) + subWeekTotal;
           }
-          subWeekMap[week.key] = subWeekTotal;
-          subMonthTotal += subWeekTotal;
-          macroWeekMap[week.key] = (macroWeekMap[week.key] ?? 0) + subWeekTotal;
+
+          subcategoryWeekTotals[subGroup.subcategory.id] = subWeekMap;
+          subcategoryMonthTotals[subGroup.subcategory.id] = subMonthTotal;
+          catMonthTotal += subMonthTotal;
         }
 
-        subcategoryWeekTotals[subGroup.subcategory.id] = subWeekMap;
-        subcategoryMonthTotals[subGroup.subcategory.id] = subMonthTotal;
-        macroMonthTotal += subMonthTotal;
+        categoryWeekTotals[catGroup.category.id] = catWeekMap;
+        categoryMonthTotals[catGroup.category.id] = catMonthTotal;
+        macroMonthTotal += catMonthTotal;
       }
 
       macroCategoryWeekTotals[macroGroup.macroCategory.id] = macroWeekMap;
@@ -1128,9 +1238,11 @@ final matrixViewModelProvider = Provider<AsyncValue<MatrixViewModel>>((ref) {
       conceptCells: conceptCells,
       transferCells: transferCells,
       subcategoryWeekTotals: subcategoryWeekTotals,
+      categoryWeekTotals: categoryWeekTotals,
       macroCategoryWeekTotals: macroCategoryWeekTotals,
       conceptMonthTotals: conceptMonthTotals,
       subcategoryMonthTotals: subcategoryMonthTotals,
+      categoryMonthTotals: categoryMonthTotals,
       macroCategoryMonthTotals: macroCategoryMonthTotals,
       monthOpeningBalanceCents: monthOpening,
       monthTotalIncomeCents: monthTotalIncome,

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../models/account_model.dart';
 import '../models/app_settings_model.dart';
+import '../models/category_model.dart';
 import '../models/concept_model.dart';
 import '../models/macro_category_model.dart';
 import '../models/recurrence_exception_model.dart';
@@ -38,12 +39,12 @@ class ParsedBackup {
 }
 
 /// Servicio puro de exportación e importación de respaldos completos en JSON
-/// con control de `schemaVersion` y migración automática desde v1.
+/// con control de `schemaVersion` y migración automática desde v1 y v2 hacia v3 (4 niveles).
 class BackupService {
   const BackupService._();
 
   static const String appIdentifier = 'app_flujocaja';
-  static const int currentSchemaVersion = 2;
+  static const int currentSchemaVersion = 3;
 
   /// Sugiere un nombre de archivo con fecha local (ej. `flujocaja_respaldo_2026-12-15.json`).
   static String suggestedFileName({DateTime? now}) {
@@ -70,6 +71,7 @@ class BackupService {
         'macroCategories': snapshot.macroCategories
             .map((m) => m.toJson())
             .toList(),
+        'categories': snapshot.categories.map((c) => c.toJson()).toList(),
         'subcategories': snapshot.subcategories.map((s) => s.toJson()).toList(),
         'concepts': snapshot.concepts.map((c) => c.toJson()).toList(),
         'transactions': snapshot.transactions.map((t) => t.toJson()).toList(),
@@ -88,10 +90,7 @@ class BackupService {
     return jsonEncode(payload);
   }
 
-  /// Parsea y valida un respaldo JSON. Soporta `schemaVersion` 1 y 2.
-  ///
-  /// Lanza [BackupFormatException] con un mensaje claro si el archivo es inválido
-  /// o pertenece a una versión incompatible.
+  /// Parsea y valida un respaldo JSON. Soporta `schemaVersion` 1, 2 y 3.
   static ParsedBackup parseBackupJson(String rawJson) {
     final trimmed = rawJson.trim();
     if (trimmed.isEmpty) {
@@ -177,6 +176,7 @@ class BackupService {
       }
 
       final List<MacroCategoryModel> macroCategories;
+      final List<CategoryModel> categories;
       final List<SubcategoryModel> subcategories;
       final List<ConceptModel> concepts;
       var migratedFromLegacy = false;
@@ -185,6 +185,14 @@ class BackupService {
         migratedFromLegacy = true;
         final migrated = _migrateV1Hierarchy(data);
         macroCategories = migrated.macroCategories;
+        categories = migrated.categories;
+        subcategories = migrated.subcategories;
+        concepts = migrated.concepts;
+      } else if (rawVersion == 2) {
+        migratedFromLegacy = true;
+        final migrated = _migrateV2Hierarchy(data);
+        macroCategories = migrated.macroCategories;
+        categories = migrated.categories;
         subcategories = migrated.subcategories;
         concepts = migrated.concepts;
       } else {
@@ -192,6 +200,11 @@ class BackupService {
           data['macroCategories'],
           'macroCategories',
           MacroCategoryModel.fromJson,
+        );
+        categories = _parseList(
+          data['categories'],
+          'categories',
+          CategoryModel.fromJson,
         );
         subcategories = _parseList(
           data['subcategories'],
@@ -231,6 +244,7 @@ class BackupService {
           macroCategories: List<MacroCategoryModel>.unmodifiable(
             macroCategories,
           ),
+          categories: List<CategoryModel>.unmodifiable(categories),
           subcategories: List<SubcategoryModel>.unmodifiable(subcategories),
           concepts: List<ConceptModel>.unmodifiable(concepts),
           transactions: List<TransactionModel>.unmodifiable(transactions),
@@ -272,6 +286,7 @@ class BackupService {
 
   static ({
     List<MacroCategoryModel> macroCategories,
+    List<CategoryModel> categories,
     List<SubcategoryModel> subcategories,
     List<ConceptModel> concepts,
   })
@@ -284,7 +299,7 @@ class BackupService {
         id: defaultIncomeMacroId,
         name: 'Ingresos Principales',
         type: MacroCategoryType.income,
-        colorValue: const Color(0xFF1B8A5A).toARGB32(),
+        colorValue: const Color(0xFF0D8A6A).toARGB32(),
         iconCodePoint: Icons.trending_up.codePoint,
         sortOrder: 0,
       ),
@@ -299,18 +314,31 @@ class BackupService {
     ];
 
     final rawLegacyCategories = data['categories'];
+    final categories = <CategoryModel>[];
     final subcategories = <SubcategoryModel>[];
     if (rawLegacyCategories is List) {
       for (final item in rawLegacyCategories) {
         if (item is! Map) continue;
         final map = Map<String, dynamic>.from(item);
+        final oldId = map['id'] as String;
+        final newCatId = 'cat_$oldId';
         final isIncome = (map['type'] as String?) == 'income';
-        subcategories.add(
-          SubcategoryModel(
-            id: map['id'] as String,
+        categories.add(
+          CategoryModel(
+            id: newCatId,
             macroCategoryId: isIncome
                 ? defaultIncomeMacroId
                 : defaultExpenseMacroId,
+            name: map['name'] as String,
+            iconCodePoint: map['iconCodePoint'] as int?,
+            sortOrder: (map['sortOrder'] as int?) ?? 0,
+            isArchived: (map['isArchived'] as bool?) ?? false,
+          ),
+        );
+        subcategories.add(
+          SubcategoryModel(
+            id: oldId,
+            categoryId: newCatId,
             name: map['name'] as String,
             iconCodePoint: map['iconCodePoint'] as int?,
             sortOrder: (map['sortOrder'] as int?) ?? 0,
@@ -328,6 +356,72 @@ class BackupService {
 
     return (
       macroCategories: macroCategories,
+      categories: categories,
+      subcategories: subcategories,
+      concepts: concepts,
+    );
+  }
+
+  static ({
+    List<MacroCategoryModel> macroCategories,
+    List<CategoryModel> categories,
+    List<SubcategoryModel> subcategories,
+    List<ConceptModel> concepts,
+  })
+  _migrateV2Hierarchy(Map<String, dynamic> data) {
+    final macroCategories = _parseList(
+      data['macroCategories'],
+      'macroCategories',
+      MacroCategoryModel.fromJson,
+    );
+
+    final rawSubs = data['subcategories'];
+    final categories = <CategoryModel>[];
+    final subcategories = <SubcategoryModel>[];
+    if (rawSubs is List) {
+      for (final item in rawSubs) {
+        if (item is! Map) continue;
+        final map = Map<String, dynamic>.from(item);
+        final subId = map['id'] as String;
+        final macroId = map['macroCategoryId'] as String;
+        final catId = 'cat_$subId';
+        final name = map['name'] as String;
+        final icon = map['iconCodePoint'] as int?;
+        final sort = (map['sortOrder'] as int?) ?? 0;
+        final archived = (map['isArchived'] as bool?) ?? false;
+
+        categories.add(
+          CategoryModel(
+            id: catId,
+            macroCategoryId: macroId,
+            name: name,
+            iconCodePoint: icon,
+            sortOrder: sort,
+            isArchived: archived,
+          ),
+        );
+        subcategories.add(
+          SubcategoryModel(
+            id: subId,
+            categoryId: catId,
+            name: name,
+            iconCodePoint: icon,
+            sortOrder: sort,
+            isArchived: archived,
+          ),
+        );
+      }
+    }
+
+    final concepts = _parseList(
+      data['concepts'],
+      'concepts',
+      ConceptModel.fromJson,
+    );
+
+    return (
+      macroCategories: macroCategories,
+      categories: categories,
       subcategories: subcategories,
       concepts: concepts,
     );

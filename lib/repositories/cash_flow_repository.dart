@@ -1,5 +1,6 @@
 import '../models/account_model.dart';
 import '../models/app_settings_model.dart';
+import '../models/category_model.dart';
 import '../models/concept_model.dart';
 import '../models/macro_category_model.dart';
 import '../models/recurrence_exception_model.dart';
@@ -13,6 +14,7 @@ class CashFlowSnapshot {
     required this.settings,
     required this.accounts,
     required this.macroCategories,
+    required this.categories,
     required this.subcategories,
     required this.concepts,
     required this.transactions,
@@ -23,6 +25,7 @@ class CashFlowSnapshot {
   final AppSettingsModel settings;
   final List<AccountModel> accounts;
   final List<MacroCategoryModel> macroCategories;
+  final List<CategoryModel> categories;
   final List<SubcategoryModel> subcategories;
   final List<ConceptModel> concepts;
   final List<TransactionModel> transactions;
@@ -33,6 +36,7 @@ class CashFlowSnapshot {
     AppSettingsModel? settings,
     List<AccountModel>? accounts,
     List<MacroCategoryModel>? macroCategories,
+    List<CategoryModel>? categories,
     List<SubcategoryModel>? subcategories,
     List<ConceptModel>? concepts,
     List<TransactionModel>? transactions,
@@ -43,6 +47,7 @@ class CashFlowSnapshot {
       settings: settings ?? this.settings,
       accounts: accounts ?? this.accounts,
       macroCategories: macroCategories ?? this.macroCategories,
+      categories: categories ?? this.categories,
       subcategories: subcategories ?? this.subcategories,
       concepts: concepts ?? this.concepts,
       transactions: transactions ?? this.transactions,
@@ -56,7 +61,7 @@ class CashFlowSnapshot {
 ///
 /// Fase 1: [InMemoryCashFlowRepository].
 /// Fase 2+: `HiveCashFlowRepository` (`hive_ce`).
-/// Futuro: Supabase u otro backend remoto sin modificar providers ni UI.
+/// Futuro: Supabase o Google Sheets sin modificar providers ni UI.
 abstract class CashFlowRepository {
   Future<CashFlowSnapshot> loadSnapshot();
 
@@ -70,6 +75,10 @@ abstract class CashFlowRepository {
   Future<List<MacroCategoryModel>> getMacroCategories();
   Future<void> saveMacroCategory(MacroCategoryModel macroCategory);
   Future<void> deleteMacroCategory(String id);
+
+  Future<List<CategoryModel>> getCategories();
+  Future<void> saveCategory(CategoryModel category);
+  Future<void> deleteCategory(String id);
 
   Future<List<SubcategoryModel>> getSubcategories();
   Future<void> saveSubcategory(SubcategoryModel subcategory);

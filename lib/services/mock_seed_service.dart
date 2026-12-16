@@ -4,6 +4,7 @@ import '../core/utils/money.dart';
 import '../core/utils/week_calculator.dart';
 import '../models/account_model.dart';
 import '../models/app_settings_model.dart';
+import '../models/category_model.dart';
 import '../models/concept_model.dart';
 import '../models/macro_category_model.dart';
 import '../models/recurrence_exception_model.dart';
@@ -15,8 +16,8 @@ import 'recurrence_engine.dart';
 
 /// Genera datos realistas de ejemplo en CAD para el arranque inicial.
 ///
-/// Jerarquía de 3 niveles bajo Ingresos / Gastos:
-/// Macro-categoría -> Subcategoría -> Concepto.
+/// Jerarquía de 4 niveles bajo Ingresos / Gastos:
+/// Macro-categoría -> Categoría -> Subcategoría -> Concepto.
 class MockSeedService {
   const MockSeedService._();
 
@@ -30,7 +31,15 @@ class MockSeedService {
   static const String macroFixedExpensesId = 'macro_fixed_expenses';
   static const String macroVariableExpensesId = 'macro_variable_expenses';
 
-  // Nivel 2: Subcategorías
+  // Nivel 2: Categorías
+  static const String catWorkId = 'cat_work';
+  static const String catHousingId = 'cat_housing';
+  static const String catLifestyleId = 'cat_lifestyle';
+  static const String catFoodId = 'cat_food';
+  static const String catTransportId = 'cat_transport';
+  static const String catOtherExpensesId = 'cat_other_expenses';
+
+  // Nivel 3: Subcategorías
   static const String subWorkId = 'sub_work';
   static const String subHousingId = 'sub_housing';
   static const String subLifestyleId = 'sub_lifestyle';
@@ -38,7 +47,7 @@ class MockSeedService {
   static const String subTransportId = 'sub_transport';
   static const String subOtherExpensesId = 'sub_other_expenses';
 
-  // Nivel 3: Conceptos (donde se registran movimientos y presupuestos)
+  // Nivel 4: Conceptos (donde se registran movimientos y presupuestos)
   static const String conceptSalaryId = 'concept_salary';
   static const String conceptFreelanceId = 'concept_freelance';
   static const String conceptRentId = 'concept_rent';
@@ -52,7 +61,7 @@ class MockSeedService {
     final today = WeekCalculator.dateOnly(referenceToday ?? DateTime.now());
     final currentWeekMonday = WeekCalculator.startOfWeek(today);
 
-    // Arrancamos 4 semanas antes de la semana actual (siempre lunes).
+    // Arrancamos 4 semanas antes de la semana actual (normalizado al inicio del tramo).
     final startMonday = WeekCalculator.addDays(currentWeekMonday, -28);
 
     final settings = AppSettingsModel(
@@ -86,7 +95,7 @@ class MockSeedService {
         id: macroIncomeWorkId,
         name: 'Ingresos Laborales',
         type: MacroCategoryType.income,
-        colorValue: const Color(0xFF1B8A5A).toARGB32(),
+        colorValue: const Color(0xFF0D8A6A).toARGB32(),
         iconCodePoint: Icons.trending_up.codePoint,
         sortOrder: 0,
       ),
@@ -108,48 +117,93 @@ class MockSeedService {
       ),
     ];
 
-    final subcategories = <SubcategoryModel>[
-      SubcategoryModel(
-        id: subWorkId,
+    final categories = <CategoryModel>[
+      CategoryModel(
+        id: catWorkId,
         macroCategoryId: macroIncomeWorkId,
         name: 'Trabajo',
         iconCodePoint: Icons.work_outline.codePoint,
         sortOrder: 0,
       ),
-      SubcategoryModel(
-        id: subHousingId,
+      CategoryModel(
+        id: catHousingId,
         macroCategoryId: macroFixedExpensesId,
         name: 'Vivienda',
         iconCodePoint: Icons.home_outlined.codePoint,
         sortOrder: 0,
       ),
-      SubcategoryModel(
-        id: subLifestyleId,
+      CategoryModel(
+        id: catLifestyleId,
         macroCategoryId: macroFixedExpensesId,
         name: 'Estilo de vida',
         iconCodePoint: Icons.subscriptions_outlined.codePoint,
         sortOrder: 1,
       ),
-      SubcategoryModel(
-        id: subFoodId,
+      CategoryModel(
+        id: catFoodId,
         macroCategoryId: macroVariableExpensesId,
         name: 'Alimentación',
         iconCodePoint: Icons.shopping_cart_outlined.codePoint,
         sortOrder: 0,
       ),
-      SubcategoryModel(
-        id: subTransportId,
+      CategoryModel(
+        id: catTransportId,
         macroCategoryId: macroVariableExpensesId,
         name: 'Movilidad',
         iconCodePoint: Icons.directions_bus_outlined.codePoint,
         sortOrder: 1,
       ),
-      SubcategoryModel(
-        id: subOtherExpensesId,
+      CategoryModel(
+        id: catOtherExpensesId,
         macroCategoryId: macroVariableExpensesId,
         name: 'Otros gastos',
         iconCodePoint: Icons.receipt_long_outlined.codePoint,
         sortOrder: 2,
+      ),
+    ];
+
+    final subcategories = <SubcategoryModel>[
+      SubcategoryModel(
+        id: subWorkId,
+        categoryId: catWorkId,
+        name: 'Nómina y extras',
+        iconCodePoint: Icons.attach_money.codePoint,
+        sortOrder: 0,
+      ),
+      SubcategoryModel(
+        id: subHousingId,
+        categoryId: catHousingId,
+        name: 'Arriendo y servicios',
+        iconCodePoint: Icons.bolt_outlined.codePoint,
+        sortOrder: 0,
+      ),
+      SubcategoryModel(
+        id: subLifestyleId,
+        categoryId: catLifestyleId,
+        name: 'Servicios digitales',
+        iconCodePoint: Icons.wifi.codePoint,
+        sortOrder: 0,
+      ),
+      SubcategoryModel(
+        id: subFoodId,
+        categoryId: catFoodId,
+        name: 'Mercado del hogar',
+        iconCodePoint: Icons.shopping_cart_outlined.codePoint,
+        sortOrder: 0,
+      ),
+      SubcategoryModel(
+        id: subTransportId,
+        categoryId: catTransportId,
+        name: 'Transporte diario',
+        iconCodePoint: Icons.directions_bus_outlined.codePoint,
+        sortOrder: 0,
+      ),
+      SubcategoryModel(
+        id: subOtherExpensesId,
+        categoryId: catOtherExpensesId,
+        name: 'Anuales e imprevistos',
+        iconCodePoint: Icons.receipt_long_outlined.codePoint,
+        sortOrder: 0,
       ),
     ];
 
@@ -214,7 +268,6 @@ class MockSeedService {
       ),
     ];
 
-    // Reglas recurrentes desde startMonday (o primeros días a partir de ahí).
     final firstFriday = WeekCalculator.addDays(startMonday, 4);
     final firstSaturday = WeekCalculator.addDays(startMonday, 5);
 
@@ -358,6 +411,7 @@ class MockSeedService {
       settings: settings,
       accounts: accounts,
       macroCategories: macroCategories,
+      categories: categories,
       subcategories: subcategories,
       concepts: concepts,
       transactions: standaloneTransactions,

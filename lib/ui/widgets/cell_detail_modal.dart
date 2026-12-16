@@ -5,6 +5,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/category_icons.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/week_calculator.dart';
+import '../../models/category_model.dart';
 import '../../models/concept_model.dart';
 import '../../models/macro_category_model.dart';
 import '../../models/subcategory_model.dart';
@@ -22,6 +23,7 @@ Future<void> showCellDetailModal({
   required BuildContext context,
   required WeekRange week,
   MacroCategoryModel? macroCategory,
+  CategoryModel? category,
   SubcategoryModel? subcategory,
   ConceptModel? concept,
   bool isTransfers = false,
@@ -30,6 +32,7 @@ Future<void> showCellDetailModal({
   final content = CellDetailModalContent(
     week: week,
     macroCategory: macroCategory,
+    category: category,
     subcategory: subcategory,
     concept: concept,
     isTransfers: isTransfers,
@@ -81,6 +84,7 @@ class CellDetailModalContent extends ConsumerWidget {
     super.key,
     required this.week,
     this.macroCategory,
+    this.category,
     this.subcategory,
     this.concept,
     this.isTransfers = false,
@@ -88,6 +92,7 @@ class CellDetailModalContent extends ConsumerWidget {
 
   final WeekRange week;
   final MacroCategoryModel? macroCategory;
+  final CategoryModel? category;
   final SubcategoryModel? subcategory;
   final ConceptModel? concept;
   final bool isTransfers;
@@ -121,6 +126,7 @@ class CellDetailModalContent extends ConsumerWidget {
         ? Icons.swap_horiz
         : CategoryIcons.fromCodePoint(
             subcategory?.iconCodePoint ??
+                category?.iconCodePoint ??
                 macroCategory?.iconCodePoint ??
                 Icons.receipt_long_outlined.codePoint,
           );
@@ -128,9 +134,14 @@ class CellDetailModalContent extends ConsumerWidget {
     final String title = isTransfers
         ? 'Transferencias'
         : (concept?.name ?? 'Movimientos');
+    final hierarchySegments = <String>[
+      if (macroCategory != null) macroCategory!.name,
+      if (category != null) category!.name,
+      if (subcategory != null) subcategory!.name,
+    ];
     final String subtitle = isTransfers
         ? 'Sem ${week.weekIndexInMonth} · ${week.formatHeaderRange()}'
-        : '${macroCategory?.name ?? ''} › ${subcategory?.name ?? ''} · '
+        : '${hierarchySegments.join(' › ')} · '
               'Sem ${week.weekIndexInMonth} (${week.formatHeaderRange()})';
 
     return Column(

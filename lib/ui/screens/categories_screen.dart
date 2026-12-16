@@ -5,14 +5,15 @@ import 'package:uuid/uuid.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/category_icons.dart';
 import '../../core/utils/money.dart';
+import '../../models/category_model.dart';
 import '../../models/concept_model.dart';
 import '../../models/macro_category_model.dart';
 import '../../models/subcategory_model.dart';
 import '../../providers/cashflow_providers.dart';
 import '../../repositories/cash_flow_repository.dart';
 
-/// Pantalla de gestión jerárquica (Fase 3):
-/// Macro-categorías -> Subcategorías -> Conceptos.
+/// Pantalla de gestión jerárquica de 4 niveles:
+/// Macro-categoría → Categoría → Subcategoría → Concepto.
 class CategoriesScreen extends ConsumerStatefulWidget {
   const CategoriesScreen({super.key});
 
@@ -57,10 +58,10 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
     await ref.read(cashFlowDataProvider.notifier).saveMacroCategory(model);
   }
 
-  Future<void> _openSubcategoryDialog({
+  Future<void> _openCategoryDialog({
     required CashFlowSnapshot snapshot,
     required MacroCategoryModel parentMacro,
-    SubcategoryModel? existing,
+    CategoryModel? existing,
   }) async {
     final availableMacros = snapshot.macroCategories
         .where((m) => !m.isArchived && m.type == parentMacro.type)
@@ -71,9 +72,9 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
       availableMacros.insert(0, parentMacro);
     }
 
-    final result = await showDialog<_SubcategoryDialogResult>(
+    final result = await showDialog<_CategoryDialogResult>(
       context: context,
-      builder: (ctx) => _SubcategoryEditorDialog(
+      builder: (ctx) => _CategoryEditorDialog(
         existing: existing,
         initialMacroId: existing?.macroCategoryId ?? parentMacro.id,
         availableMacros: availableMacros,
@@ -84,13 +85,70 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
     if (result == null || !mounted) return;
 
     final nextOrder = existing?.sortOrder ??
+        snapshot.categories
+            .where((c) => c.macroCategoryId == result.macroCategoryId)
+            .length;
+
+    final model = CategoryModel(
+      id: existing?.id ?? 'cat_${_uuid.v4()}',
+      macroCategoryId: result.macroCategoryId,
+      name: result.name,
+      iconCodePoint: result.iconCodePoint,
+      sortOrder: nextOrder,
+      isArchived: existing?.isArchived ?? false,
+    );
+
+    await ref.read(cashFlowDataProvider.notifier).saveCategory(model);
+  }
+
+  Future<void> _openSubcategoryDialog({
+    required CashFlowSnapshot snapshot,
+    required MacroCategoryModel parentMacro,
+    required CategoryModel parentCategory,
+    SubcategoryModel? existing,
+  }) async {
+    final macrosOfSameType = <String>{
+      for (final m in snapshot.macroCategories)
+        if (m.type == parentMacro.type) m.id,
+    };
+    final availableCategories = snapshot.categories
+        .where(
+          (c) => !c.isArchived && macrosOfSameType.contains(c.macroCategoryId),
+        )
+        .toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+
+    if (!availableCategories.any((c) => c.id == parentCategory.id)) {
+      availableCategories.insert(0, parentCategory);
+    }
+
+    final macroById = <String, MacroCategoryModel>{
+      for (final m in snapshot.macroCategories) m.id: m,
+    };
+
+    final result = await showDialog<_SubcategoryDialogResult>(
+      context: context,
+      builder: (ctx) => _SubcategoryEditorDialog(
+        existing: existing,
+        initialCategoryId: existing?.categoryId ?? parentCategory.id,
+        availableCategories: availableCategories,
+        macroById: macroById,
+        defaultIconCodePoint:
+            existing?.iconCodePoint ??
+            parentCategory.iconCodePoint ??
+            parentMacro.iconCodePoint,
+      ),
+    );
+    if (result == null || !mounted) return;
+
+    final nextOrder = existing?.sortOrder ??
         snapshot.subcategories
-            .where((s) => s.macroCategoryId == result.macroCategoryId)
+            .where((s) => s.categoryId == result.categoryId)
             .length;
 
     final model = SubcategoryModel(
       id: existing?.id ?? 'sub_${_uuid.v4()}',
-      macroCategoryId: result.macroCategoryId,
+      categoryId: result.categoryId,
       name: result.name,
       iconCodePoint: result.iconCodePoint,
       sortOrder: nextOrder,
@@ -110,9 +168,13 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
       for (final m in snapshot.macroCategories)
         if (m.type == parentMacro.type) m.id,
     };
+    final categoriesOfSameType = <String>{
+      for (final c in snapshot.categories)
+        if (macrosOfSameType.contains(c.macroCategoryId)) c.id,
+    };
     final availableSubs = snapshot.subcategories
         .where(
-          (s) => !s.isArchived && macrosOfSameType.contains(s.macroCategoryId),
+          (s) => !s.isArchived && categoriesOfSameType.contains(s.categoryId),
         )
         .toList()
       ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
@@ -121,8 +183,8 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
       availableSubs.insert(0, parentSub);
     }
 
-    final macroById = <String, MacroCategoryModel>{
-      for (final m in snapshot.macroCategories) m.id: m,
+    final categoryById = <String, CategoryModel>{
+      for (final c in snapshot.categories) c.id: c,
     };
 
     final result = await showDialog<_ConceptDialogResult>(
@@ -131,7 +193,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
         existing: existing,
         initialSubcategoryId: existing?.subcategoryId ?? parentSub.id,
         availableSubcategories: availableSubs,
-        macroById: macroById,
+        categoryById: categoryById,
         allowBudget: parentMacro.type == MacroCategoryType.expense,
       ),
     );
@@ -165,15 +227,15 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
       return;
     }
 
-    final hasChildren = snapshot.subcategories.any(
-      (s) => s.macroCategoryId == macro.id,
+    final hasChildren = snapshot.categories.any(
+      (c) => c.macroCategoryId == macro.id,
     );
 
     final confirmed = await _confirmArchiveOrDelete(
       entityLabel: 'Macro-categoría "${macro.name}"',
       canDeletePermanently: !hasChildren,
       reasonForArchive:
-          'Contiene subcategorías asociadas. Se archivará para ocultar sus filas '
+          'Contiene categorías asociadas. Se archivará para ocultar sus filas '
           'sin perder el historial.',
     );
     if (confirmed != true) return;
@@ -182,6 +244,35 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
       await notifier.saveMacroCategory(macro.copyWith(isArchived: true));
     } else {
       await notifier.deleteMacroCategory(macro.id);
+    }
+  }
+
+  Future<void> _handleDeleteOrArchiveCategory(
+    CashFlowSnapshot snapshot,
+    CategoryModel cat,
+  ) async {
+    final notifier = ref.read(cashFlowDataProvider.notifier);
+    if (cat.isArchived) {
+      await notifier.saveCategory(cat.copyWith(isArchived: false));
+      return;
+    }
+
+    final hasChildren = snapshot.subcategories.any(
+      (s) => s.categoryId == cat.id,
+    );
+
+    final confirmed = await _confirmArchiveOrDelete(
+      entityLabel: 'Categoría "${cat.name}"',
+      canDeletePermanently: !hasChildren,
+      reasonForArchive:
+          'Contiene subcategorías asociadas. Se archivará para conservar el historial.',
+    );
+    if (confirmed != true) return;
+
+    if (hasChildren) {
+      await notifier.saveCategory(cat.copyWith(isArchived: true));
+    } else {
+      await notifier.deleteCategory(cat.id);
     }
   }
 
@@ -375,7 +466,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'Jerarquía: Macro-categoría → Subcategoría → Concepto '
+                          'Jerarquía: Macro-categoría → Categoría → Subcategoría → Concepto '
                           '(los movimientos y presupuestos se asignan a cada Concepto).',
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
@@ -449,10 +540,10 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
     required MacroCategoryModel macro,
   }) {
     final macroColor = Color(macro.colorValue);
-    final subs = snapshot.subcategories
+    final categories = snapshot.categories
         .where(
-          (s) =>
-              s.macroCategoryId == macro.id && (_showArchived || !s.isArchived),
+          (c) =>
+              c.macroCategoryId == macro.id && (_showArchived || !c.isArchived),
         )
         .toList()
       ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
@@ -521,7 +612,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                         ],
                       ),
                       Text(
-                        'Macro-categoría · ${subs.length} subcategoría(s)',
+                        'Macro-categoría · ${categories.length} categoría(s)',
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
@@ -531,13 +622,13 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                 ),
                 if (!macro.isArchived)
                   TextButton.icon(
-                    key: ValueKey<String>('add_sub_${macro.id}'),
-                    onPressed: () => _openSubcategoryDialog(
+                    key: ValueKey<String>('add_cat_${macro.id}'),
+                    onPressed: () => _openCategoryDialog(
                       snapshot: snapshot,
                       parentMacro: macro,
                     ),
                     icon: const Icon(Icons.add, size: 16),
-                    label: const Text('Subcategoría'),
+                    label: const Text('Categoría'),
                     style: TextButton.styleFrom(
                       visualDensity: VisualDensity.compact,
                     ),
@@ -572,11 +663,11 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
             ),
           ),
 
-          if (subs.isEmpty)
+          if (categories.isEmpty)
             Padding(
               padding: const EdgeInsets.all(14),
               child: Text(
-                'Sin subcategorías. Agrega una para organizar tus conceptos.',
+                'Sin categorías. Agrega una para organizar subcategorías y conceptos.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -587,14 +678,177 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
               child: Column(
                 children: <Widget>[
+                  for (var i = 0; i < categories.length; i++) ...<Widget>[
+                    _buildCategoryBlock(
+                      theme: theme,
+                      snapshot: snapshot,
+                      macro: macro,
+                      category: categories[i],
+                    ),
+                    if (i < categories.length - 1) const SizedBox(height: 10),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCategoryBlock({
+    required ThemeData theme,
+    required CashFlowSnapshot snapshot,
+    required MacroCategoryModel macro,
+    required CategoryModel category,
+  }) {
+    final macroColor = Color(macro.colorValue);
+    final subs = snapshot.subcategories
+        .where(
+          (s) =>
+              s.categoryId == category.id && (_showArchived || !s.isArchived),
+        )
+        .toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+
+    return Container(
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceSubtle,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: AppTheme.borderSubtle,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          // Nivel 2: Categoría
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 9, 6, 9),
+            child: Row(
+              children: <Widget>[
+                Container(
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    color: macroColor.withValues(alpha: 0.13),
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                  child: Icon(
+                    CategoryIcons.fromCodePoint(
+                      category.iconCodePoint ?? macro.iconCodePoint,
+                    ),
+                    size: 15,
+                    color: macroColor,
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Flexible(
+                            child: Text(
+                              category.name,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                decoration: category.isArchived
+                                    ? TextDecoration.lineThrough
+                                    : null,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (category.isArchived) ...<Widget>[
+                            const SizedBox(width: 6),
+                            _TagPill(
+                              label: 'Archivada',
+                              color: theme.colorScheme.outline,
+                            ),
+                          ],
+                        ],
+                      ),
+                      Text(
+                        'Categoría · ${subs.length} subcategoría(s)',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!category.isArchived)
+                  TextButton.icon(
+                    key: ValueKey<String>('add_sub_${category.id}'),
+                    onPressed: () => _openSubcategoryDialog(
+                      snapshot: snapshot,
+                      parentMacro: macro,
+                      parentCategory: category,
+                    ),
+                    icon: const Icon(Icons.add, size: 15),
+                    label: const Text('Subcategoría'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                IconButton(
+                  key: ValueKey<String>('edit_cat_${category.id}'),
+                  onPressed: () => _openCategoryDialog(
+                    snapshot: snapshot,
+                    parentMacro: macro,
+                    existing: category,
+                  ),
+                  icon: const Icon(Icons.edit_outlined, size: 17),
+                  tooltip: 'Editar categoría',
+                  visualDensity: VisualDensity.compact,
+                ),
+                IconButton(
+                  key: ValueKey<String>('delete_cat_${category.id}'),
+                  onPressed: () =>
+                      _handleDeleteOrArchiveCategory(snapshot, category),
+                  icon: Icon(
+                    category.isArchived
+                        ? Icons.unarchive_outlined
+                        : Icons.delete_outline,
+                    size: 17,
+                    color: category.isArchived
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.error,
+                  ),
+                  tooltip: category.isArchived
+                      ? 'Restaurar'
+                      : 'Eliminar o archivar',
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
+            ),
+          ),
+
+          if (subs.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(44, 0, 12, 10),
+              child: Text(
+                'Sin subcategorías todavía.',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.outline,
+                ),
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+              child: Column(
+                children: <Widget>[
                   for (var i = 0; i < subs.length; i++) ...<Widget>[
                     _buildSubcategoryBlock(
                       theme: theme,
                       snapshot: snapshot,
                       macro: macro,
+                      category: category,
                       sub: subs[i],
                     ),
-                    if (i < subs.length - 1) const SizedBox(height: 10),
+                    if (i < subs.length - 1) const SizedBox(height: 8),
                   ],
                 ],
               ),
@@ -608,6 +862,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
     required ThemeData theme,
     required CashFlowSnapshot snapshot,
     required MacroCategoryModel macro,
+    required CategoryModel category,
     required SubcategoryModel sub,
   }) {
     final macroColor = Color(macro.colorValue);
@@ -620,7 +875,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
 
     return Container(
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerLowest,
+        color: AppTheme.surfaceCard,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: theme.colorScheme.outlineVariant.withValues(alpha: 0.7),
@@ -629,16 +884,18 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          // Nivel 2: Subcategoría
+          // Nivel 3: Subcategoría
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
             child: Row(
               children: <Widget>[
                 Icon(
                   CategoryIcons.fromCodePoint(
-                    sub.iconCodePoint ?? macro.iconCodePoint,
+                    sub.iconCodePoint ??
+                        category.iconCodePoint ??
+                        macro.iconCodePoint,
                   ),
-                  size: 16,
+                  size: 15,
                   color: macroColor,
                 ),
                 const SizedBox(width: 8),
@@ -651,7 +908,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                           Flexible(
                             child: Text(
                               sub.name,
-                              style: theme.textTheme.bodyMedium?.copyWith(
+                              style: theme.textTheme.bodySmall?.copyWith(
                                 fontWeight: FontWeight.w700,
                                 decoration: sub.isArchived
                                     ? TextDecoration.lineThrough
@@ -697,9 +954,10 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                   onPressed: () => _openSubcategoryDialog(
                     snapshot: snapshot,
                     parentMacro: macro,
+                    parentCategory: category,
                     existing: sub,
                   ),
-                  icon: const Icon(Icons.edit_outlined, size: 17),
+                  icon: const Icon(Icons.edit_outlined, size: 16),
                   tooltip: 'Editar subcategoría',
                   visualDensity: VisualDensity.compact,
                 ),
@@ -711,7 +969,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                     sub.isArchived
                         ? Icons.unarchive_outlined
                         : Icons.delete_outline,
-                    size: 17,
+                    size: 16,
                     color: sub.isArchived
                         ? theme.colorScheme.primary
                         : theme.colorScheme.error,
@@ -1081,8 +1339,8 @@ class _MacroCategoryEditorDialogState
   }
 }
 
-class _SubcategoryDialogResult {
-  const _SubcategoryDialogResult({
+class _CategoryDialogResult {
+  const _CategoryDialogResult({
     required this.name,
     required this.macroCategoryId,
     required this.iconCodePoint,
@@ -1093,25 +1351,24 @@ class _SubcategoryDialogResult {
   final int iconCodePoint;
 }
 
-class _SubcategoryEditorDialog extends StatefulWidget {
-  const _SubcategoryEditorDialog({
+class _CategoryEditorDialog extends StatefulWidget {
+  const _CategoryEditorDialog({
     required this.existing,
     required this.initialMacroId,
     required this.availableMacros,
     required this.defaultIconCodePoint,
   });
 
-  final SubcategoryModel? existing;
+  final CategoryModel? existing;
   final String initialMacroId;
   final List<MacroCategoryModel> availableMacros;
   final int defaultIconCodePoint;
 
   @override
-  State<_SubcategoryEditorDialog> createState() =>
-      _SubcategoryEditorDialogState();
+  State<_CategoryEditorDialog> createState() => _CategoryEditorDialogState();
 }
 
-class _SubcategoryEditorDialogState extends State<_SubcategoryEditorDialog> {
+class _CategoryEditorDialogState extends State<_CategoryEditorDialog> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
   late String _macroCategoryId;
@@ -1134,7 +1391,7 @@ class _SubcategoryEditorDialogState extends State<_SubcategoryEditorDialog> {
   void _submit() {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     Navigator.of(context).pop(
-      _SubcategoryDialogResult(
+      _CategoryDialogResult(
         name: _nameController.text.trim(),
         macroCategoryId: _macroCategoryId,
         iconCodePoint: _iconCodePoint,
@@ -1147,7 +1404,7 @@ class _SubcategoryEditorDialogState extends State<_SubcategoryEditorDialog> {
     final isNew = widget.existing == null;
     final theme = Theme.of(context);
     return AlertDialog(
-      title: Text(isNew ? 'Nueva Subcategoría' : 'Editar Subcategoría'),
+      title: Text(isNew ? 'Nueva Categoría' : 'Editar Categoría'),
       content: SizedBox(
         width: 420,
         child: Form(
@@ -1177,13 +1434,189 @@ class _SubcategoryEditorDialogState extends State<_SubcategoryEditorDialog> {
                 ),
                 const SizedBox(height: 14),
                 TextFormField(
+                  key: const ValueKey<String>('cat_dialog_name'),
+                  controller: _nameController,
+                  autofocus: true,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Nombre de la categoría',
+                    hintText: 'Ej. Hogar, Alimentación, Movilidad',
+                    border: OutlineInputBorder(),
+                  ),
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? 'Ingresa un nombre'
+                      : null,
+                ),
+                const SizedBox(height: 14),
+                Text('Ícono', style: theme.textTheme.labelMedium),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: CategoryIcons.palette.map((icon) {
+                    final selected = icon.codePoint == _iconCodePoint;
+                    return InkWell(
+                      onTap: () =>
+                          setState(() => _iconCodePoint = icon.codePoint),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? theme.colorScheme.primary.withValues(
+                                  alpha: 0.14,
+                                )
+                              : theme.colorScheme.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: selected
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.outlineVariant,
+                          ),
+                        ),
+                        child: Icon(
+                          icon,
+                          size: 18,
+                          color: selected
+                              ? theme.colorScheme.primary
+                              : theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          key: const ValueKey<String>('cat_dialog_confirm'),
+          onPressed: _submit,
+          child: Text(isNew ? 'Crear' : 'Guardar'),
+        ),
+      ],
+    );
+  }
+}
+
+class _SubcategoryDialogResult {
+  const _SubcategoryDialogResult({
+    required this.name,
+    required this.categoryId,
+    required this.iconCodePoint,
+  });
+
+  final String name;
+  final String categoryId;
+  final int iconCodePoint;
+}
+
+class _SubcategoryEditorDialog extends StatefulWidget {
+  const _SubcategoryEditorDialog({
+    required this.existing,
+    required this.initialCategoryId,
+    required this.availableCategories,
+    required this.macroById,
+    required this.defaultIconCodePoint,
+  });
+
+  final SubcategoryModel? existing;
+  final String initialCategoryId;
+  final List<CategoryModel> availableCategories;
+  final Map<String, MacroCategoryModel> macroById;
+  final int defaultIconCodePoint;
+
+  @override
+  State<_SubcategoryEditorDialog> createState() =>
+      _SubcategoryEditorDialogState();
+}
+
+class _SubcategoryEditorDialogState extends State<_SubcategoryEditorDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameController;
+  late String _categoryId;
+  late int _iconCodePoint;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.existing?.name ?? '');
+    _categoryId = widget.initialCategoryId;
+    _iconCodePoint = widget.defaultIconCodePoint;
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    Navigator.of(context).pop(
+      _SubcategoryDialogResult(
+        name: _nameController.text.trim(),
+        categoryId: _categoryId,
+        iconCodePoint: _iconCodePoint,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isNew = widget.existing == null;
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: Text(isNew ? 'Nueva Subcategoría' : 'Editar Subcategoría'),
+      content: SizedBox(
+        width: 420,
+        child: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  value: _categoryId,
+                  decoration: const InputDecoration(
+                    labelText: 'Categoría',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: widget.availableCategories.map((cat) {
+                    final macroName =
+                        widget.macroById[cat.macroCategoryId]?.name ?? '';
+                    return DropdownMenuItem<String>(
+                      value: cat.id,
+                      child: Text(
+                        macroName.isEmpty
+                            ? cat.name
+                            : '$macroName › ${cat.name}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _categoryId = v);
+                  },
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
                   key: const ValueKey<String>('sub_dialog_name'),
                   controller: _nameController,
                   autofocus: true,
                   textCapitalization: TextCapitalization.sentences,
                   decoration: const InputDecoration(
                     labelText: 'Nombre de la subcategoría',
-                    hintText: 'Ej. Vivienda, Salud, Educación',
+                    hintText: 'Ej. Vivienda, Servicios del hogar, Salud',
                     border: OutlineInputBorder(),
                   ),
                   validator: (v) => (v == null || v.trim().isEmpty)
@@ -1268,14 +1701,14 @@ class _ConceptEditorDialog extends StatefulWidget {
     required this.existing,
     required this.initialSubcategoryId,
     required this.availableSubcategories,
-    required this.macroById,
+    required this.categoryById,
     required this.allowBudget,
   });
 
   final ConceptModel? existing;
   final String initialSubcategoryId;
   final List<SubcategoryModel> availableSubcategories;
-  final Map<String, MacroCategoryModel> macroById;
+  final Map<String, CategoryModel> categoryById;
   final bool allowBudget;
 
   @override
@@ -1350,14 +1783,12 @@ class _ConceptEditorDialogState extends State<_ConceptEditorDialog> {
                     border: OutlineInputBorder(),
                   ),
                   items: widget.availableSubcategories.map((sub) {
-                    final macroName =
-                        widget.macroById[sub.macroCategoryId]?.name ?? '';
+                    final catName =
+                        widget.categoryById[sub.categoryId]?.name ?? '';
                     return DropdownMenuItem<String>(
                       value: sub.id,
                       child: Text(
-                        macroName.isEmpty
-                            ? sub.name
-                            : '$macroName › ${sub.name}',
+                        catName.isEmpty ? sub.name : '$catName › ${sub.name}',
                         overflow: TextOverflow.ellipsis,
                       ),
                     );

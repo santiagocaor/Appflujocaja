@@ -277,7 +277,7 @@ class _AppBarActionTile extends StatelessWidget {
   }
 }
 
-class _MonthSelectorHeader extends StatelessWidget {
+class _MonthSelectorHeader extends ConsumerWidget {
   const _MonthSelectorHeader({
     required this.viewModel,
     required this.onPrevious,
@@ -288,10 +288,53 @@ class _MonthSelectorHeader extends StatelessWidget {
   final VoidCallback onPrevious;
   final VoidCallback onNext;
 
+  int? _activeGroupingLevel(Set<String> collapsedNodes) {
+    if (collapsedNodes.contains('section_income') ||
+        collapsedNodes.contains('section_expense')) {
+      return null;
+    }
+
+    final allGroups = <MacroCategoryGroup>[
+      ...viewModel.incomeGroups,
+      ...viewModel.expenseGroups,
+    ];
+    if (allGroups.isEmpty) return 4;
+
+    final allMacros = <String>{
+      for (final m in allGroups) 'macro_${m.macroCategory.id}',
+    };
+    final allCats = <String>{
+      for (final m in allGroups)
+        for (final c in m.categories) 'cat_${c.category.id}',
+    };
+    final allSubs = <String>{
+      for (final m in allGroups)
+        for (final c in m.categories)
+          for (final s in c.subcategories) 'sub_${s.subcategory.id}',
+    };
+
+    if (collapsedNodes.isEmpty) return 4;
+    if (collapsedNodes.length == allSubs.length &&
+        collapsedNodes.containsAll(allSubs)) {
+      return 3;
+    }
+    if (collapsedNodes.length == allCats.length &&
+        collapsedNodes.containsAll(allCats)) {
+      return 2;
+    }
+    if (collapsedNodes.length == allMacros.length &&
+        collapsedNodes.containsAll(allMacros)) {
+      return 1;
+    }
+    return null;
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final isWide = MediaQuery.sizeOf(context).width >= 760;
+    final collapsedNodes = ref.watch(collapsedNodesProvider);
+    final activeLevel = _activeGroupingLevel(collapsedNodes);
 
     final monthNavigation = Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
@@ -366,6 +409,13 @@ class _MonthSelectorHeader extends StatelessWidget {
       ],
     );
 
+    final groupingBar = _GroupingLevelBar(
+      activeLevel: activeLevel,
+      onSelectLevel: (level) => ref
+          .read(collapsedNodesProvider.notifier)
+          .applyGroupingLevel(level, viewModel),
+    );
+
     return Container(
       width: double.infinity,
       decoration: const BoxDecoration(
@@ -381,9 +431,124 @@ class _MonthSelectorHeader extends StatelessWidget {
       child: Wrap(
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 16,
-        runSpacing: 10,
-        children: <Widget>[monthNavigation, kpiChips],
+        spacing: 12,
+        runSpacing: 8,
+        children: <Widget>[
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 8,
+            children: <Widget>[monthNavigation, groupingBar],
+          ),
+          kpiChips,
+        ],
+      ),
+    );
+  }
+}
+
+class _GroupingLevelBar extends StatelessWidget {
+  const _GroupingLevelBar({
+    required this.activeLevel,
+    required this.onSelectLevel,
+  });
+
+  final int? activeLevel;
+  final ValueChanged<int> onSelectLevel;
+
+  static const List<({int level, String label, String tooltip})> _options =
+      <({int level, String label, String tooltip})>[
+        (
+          level: 1,
+          label: 'Macro',
+          tooltip: 'Agrupar por Macro-categoría (Nivel 1)',
+        ),
+        (
+          level: 2,
+          label: 'Cat.',
+          tooltip: 'Mostrar hasta Categoría (Nivel 2)',
+        ),
+        (
+          level: 3,
+          label: 'Sub.',
+          tooltip: 'Mostrar hasta Subcategoría (Nivel 3)',
+        ),
+        (
+          level: 4,
+          label: 'Todo',
+          tooltip: 'Expandir todos los niveles (hasta Conceptos)',
+        ),
+      ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceSubtle,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.borderSubtle),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.only(left: 4, right: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                const Icon(
+                  Icons.layers_outlined,
+                  size: 14,
+                  color: AppTheme.textSecondary,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  'Agrupar:',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: AppTheme.textSecondary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          for (final opt in _options)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Tooltip(
+                message: opt.tooltip,
+                child: InkWell(
+                  key: ValueKey<String>('group_level_${opt.level}'),
+                  onTap: () => onSelectLevel(opt.level),
+                  borderRadius: BorderRadius.circular(8),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: activeLevel == opt.level
+                          ? AppTheme.brandPrimary
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      opt.label,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: activeLevel == opt.level
+                            ? Colors.white
+                            : AppTheme.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

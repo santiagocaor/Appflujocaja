@@ -14,9 +14,9 @@ void main() {
   });
 
   testWidgets(
-    'Renderiza la matriz de 3 niveles (Macro-categoría -> Subcategoría -> Concepto), navega entre meses y agrega movimiento',
+    'Renderiza la matriz de 4 niveles (Macro -> Cat -> Sub -> Concepto), agrupa niveles, navega entre meses y agrega movimiento',
     (WidgetTester tester) async {
-      tester.view.physicalSize = const Size(1280, 960);
+      tester.view.physicalSize = const Size(1280, 1280);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
         tester.view.resetPhysicalSize();
@@ -59,38 +59,81 @@ void main() {
       expect(find.text('Flujo Neto'), findsOneWidget);
       expect(find.text('Saldo Final'), findsOneWidget);
 
-      // Jerarquía de 3 niveles bajo Ingresos / Gastos
+      // Jerarquía de 4 niveles bajo Ingresos / Gastos
       expect(find.text('Ingresos'), findsOneWidget);
       expect(find.text('Ingresos Laborales'), findsOneWidget);
       expect(find.text('Trabajo'), findsOneWidget);
+      expect(find.text('Nómina y extras'), findsOneWidget);
       expect(find.text('Salario'), findsOneWidget);
 
       expect(find.text('Gastos'), findsOneWidget);
       expect(find.text('Gastos Fijos'), findsOneWidget);
       expect(find.text('Vivienda'), findsOneWidget);
+      expect(find.text('Arriendo y servicios'), findsOneWidget);
       expect(find.text('Alquiler'), findsOneWidget);
       expect(find.text('Gastos Variables'), findsOneWidget);
       expect(find.text('Alimentación'), findsOneWidget);
+      expect(find.text('Mercado del hogar'), findsOneWidget);
       expect(find.text('Supermercado'), findsOneWidget);
 
       expect(find.byIcon(Icons.warning_rounded), findsWidgets);
 
-      // Colapsar y expandir Subcategoría (Trabajo -> oculta Salario pero mantiene Trabajo)
+      // Barra de agrupación rápida: Nivel 1 (solo Macro-categorías)
+      await tester.tap(find.byKey(const ValueKey<String>('group_level_1')));
+      await tester.pumpAndSettle();
+      expect(find.text('Ingresos Laborales'), findsOneWidget);
+      expect(find.text('Trabajo'), findsNothing);
+      expect(find.text('Nómina y extras'), findsNothing);
+      expect(find.text('Salario'), findsNothing);
+
+      // Nivel 2 (hasta Categorías)
+      await tester.tap(find.byKey(const ValueKey<String>('group_level_2')));
+      await tester.pumpAndSettle();
+      expect(find.text('Trabajo'), findsOneWidget);
+      expect(find.text('Nómina y extras'), findsNothing);
+      expect(find.text('Salario'), findsNothing);
+
+      // Nivel 3 (hasta Subcategorías)
+      await tester.tap(find.byKey(const ValueKey<String>('group_level_3')));
+      await tester.pumpAndSettle();
+      expect(find.text('Nómina y extras'), findsOneWidget);
+      expect(find.text('Salario'), findsNothing);
+
+      // Nivel 4 (Todo expandido)
+      await tester.tap(find.byKey(const ValueKey<String>('group_level_4')));
+      await tester.pumpAndSettle();
+      expect(find.text('Salario'), findsOneWidget);
+
+      // Colapsar y expandir Subcategoría individual (Nómina y extras -> oculta Salario)
       await tester.tap(
         find.byKey(const ValueKey<String>('row_sub_${MockSeedService.subWorkId}')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Trabajo'), findsOneWidget);
+      expect(find.text('Nómina y extras'), findsOneWidget);
       expect(find.text('Salario'), findsNothing);
 
-      // Expandir de nuevo
       await tester.tap(
         find.byKey(const ValueKey<String>('row_sub_${MockSeedService.subWorkId}')),
       );
       await tester.pumpAndSettle();
       expect(find.text('Salario'), findsOneWidget);
 
-      // Colapsar y expandir Macro-categoría (Ingresos Laborales -> oculta Trabajo y Salario)
+      // Colapsar y expandir Categoría individual (Trabajo -> oculta Nómina y extras y Salario)
+      await tester.tap(
+        find.byKey(const ValueKey<String>('row_cat_${MockSeedService.catWorkId}')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Trabajo'), findsOneWidget);
+      expect(find.text('Nómina y extras'), findsNothing);
+      expect(find.text('Salario'), findsNothing);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('row_cat_${MockSeedService.catWorkId}')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Salario'), findsOneWidget);
+
+      // Colapsar y expandir Macro-categoría (Ingresos Laborales -> oculta Trabajo, Nómina y extras y Salario)
       await tester.tap(
         find.byKey(
           const ValueKey<String>('row_macro_${MockSeedService.macroIncomeWorkId}'),
@@ -98,6 +141,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Trabajo'), findsNothing);
+      expect(find.text('Nómina y extras'), findsNothing);
       expect(find.text('Salario'), findsNothing);
 
       await tester.tap(

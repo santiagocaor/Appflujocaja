@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 import '../../core/utils/category_icons.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/week_calculator.dart';
+import '../../models/category_model.dart';
 import '../../models/concept_model.dart';
 import '../../models/macro_category_model.dart';
 import '../../models/recurring_rule_model.dart';
@@ -38,6 +39,7 @@ class TransactionEditRequest {
 typedef _ConceptOption = ({
   ConceptModel concept,
   SubcategoryModel subcategory,
+  CategoryModel category,
   MacroCategoryModel macroCategory,
 });
 
@@ -147,21 +149,25 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
 
     _conceptOptions = <_ConceptOption>[
       for (final macroGroup in widget.viewModel.incomeGroups)
-        for (final subGroup in macroGroup.subcategories)
-          for (final concept in subGroup.concepts)
-            (
-              concept: concept,
-              subcategory: subGroup.subcategory,
-              macroCategory: macroGroup.macroCategory,
-            ),
+        for (final catGroup in macroGroup.categories)
+          for (final subGroup in catGroup.subcategories)
+            for (final concept in subGroup.concepts)
+              (
+                concept: concept,
+                subcategory: subGroup.subcategory,
+                category: catGroup.category,
+                macroCategory: macroGroup.macroCategory,
+              ),
       for (final macroGroup in widget.viewModel.expenseGroups)
-        for (final subGroup in macroGroup.subcategories)
-          for (final concept in subGroup.concepts)
-            (
-              concept: concept,
-              subcategory: subGroup.subcategory,
-              macroCategory: macroGroup.macroCategory,
-            ),
+        for (final catGroup in macroGroup.categories)
+          for (final subGroup in catGroup.subcategories)
+            for (final concept in subGroup.concepts)
+              (
+                concept: concept,
+                subcategory: subGroup.subcategory,
+                category: catGroup.category,
+                macroCategory: macroGroup.macroCategory,
+              ),
     ];
 
     final accounts = widget.viewModel.accounts;
@@ -889,7 +895,7 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
                   ],
                   const SizedBox(height: 14),
 
-                  // Concepto (Macro-categoría -> Subcategoría -> Concepto)
+                  // Concepto (Macro-categoría -> Categoría -> Subcategoría -> Concepto)
                   if (_mode == _FormMode.conceptMovement) ...<Widget>[
                     DropdownButtonFormField<String>(
                       isExpanded: true,
@@ -912,6 +918,7 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
                                   Icon(
                                     CategoryIcons.fromCodePoint(
                                       opt.subcategory.iconCodePoint ??
+                                          opt.category.iconCodePoint ??
                                           opt.macroCategory.iconCodePoint,
                                     ),
                                     size: 16,
@@ -920,7 +927,7 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
-                                      '${opt.concept.name} (${opt.subcategory.name} · ${opt.macroCategory.name})',
+                                      '${opt.concept.name} (${opt.category.name} › ${opt.subcategory.name})',
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
@@ -960,6 +967,7 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
                           child: Text(
                             '${conceptOption.macroCategory.type.labelEs} · '
                             '${conceptOption.macroCategory.name} › '
+                            '${conceptOption.category.name} › '
                             '${conceptOption.subcategory.name}',
                             style: theme.textTheme.labelSmall?.copyWith(
                               color:

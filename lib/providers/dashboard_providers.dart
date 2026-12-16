@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/utils/week_calculator.dart';
 import '../models/account_model.dart';
 import '../models/app_settings_model.dart';
+import '../models/category_model.dart';
 import '../models/concept_model.dart';
 import '../models/macro_category_model.dart';
 import '../models/subcategory_model.dart';
@@ -56,6 +57,7 @@ class BudgetAlertItem {
   const BudgetAlertItem({
     required this.concept,
     required this.subcategory,
+    required this.category,
     required this.macroCategory,
     required this.period,
     required this.spentCents,
@@ -65,6 +67,7 @@ class BudgetAlertItem {
 
   final ConceptModel concept;
   final SubcategoryModel subcategory;
+  final CategoryModel category;
   final MacroCategoryModel macroCategory;
   final BudgetPeriod period;
   final int spentCents;
@@ -85,6 +88,7 @@ class OverdueProjectedItem {
     required this.accountLabel,
     this.conceptName,
     this.subcategoryName,
+    this.categoryName,
     this.macroCategoryName,
   });
 
@@ -93,6 +97,7 @@ class OverdueProjectedItem {
   final String accountLabel;
   final String? conceptName;
   final String? subcategoryName;
+  final String? categoryName;
   final String? macroCategoryName;
 
   String get hierarchyLabel {
@@ -101,6 +106,7 @@ class OverdueProjectedItem {
     }
     final parts = <String>[
       if (macroCategoryName != null) macroCategoryName!,
+      if (categoryName != null) categoryName!,
       if (subcategoryName != null) subcategoryName!,
       if (conceptName != null) conceptName!,
     ];
@@ -319,9 +325,12 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
       }
     }
 
-    // Mapas de jerarquía para distribución de gastos, presupuestos y vencidos
+    // Mapas de jerarquía de 4 niveles para distribución de gastos, presupuestos y vencidos
     final macroById = <String, MacroCategoryModel>{
       for (final m in snapshot.macroCategories) m.id: m,
+    };
+    final catById = <String, CategoryModel>{
+      for (final c in snapshot.categories) c.id: c,
     };
     final subById = <String, SubcategoryModel>{
       for (final s in snapshot.subcategories) s.id: s,
@@ -356,7 +365,8 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
       if (tx.type == TransactionType.expense) {
         final concept = conceptById[conceptId];
         final sub = concept == null ? null : subById[concept.subcategoryId];
-        final macroId = sub?.macroCategoryId;
+        final cat = sub == null ? null : catById[sub.categoryId];
+        final macroId = cat?.macroCategoryId;
         if (macroId != null) {
           expenseByMacro[macroId] =
               (expenseByMacro[macroId] ?? 0) + tx.amountCents;
@@ -397,8 +407,14 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
       if (budget == null || budget <= 0 || period == null) continue;
 
       final sub = subById[concept.subcategoryId];
-      final macro = sub == null ? null : macroById[sub.macroCategoryId];
-      if (sub == null || macro == null || sub.isArchived || macro.isArchived) {
+      final cat = sub == null ? null : catById[sub.categoryId];
+      final macro = cat == null ? null : macroById[cat.macroCategoryId];
+      if (sub == null ||
+          cat == null ||
+          macro == null ||
+          sub.isArchived ||
+          cat.isArchived ||
+          macro.isArchived) {
         continue;
       }
 
@@ -409,6 +425,7 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
             BudgetAlertItem(
               concept: concept,
               subcategory: sub,
+              category: cat,
               macroCategory: macro,
               period: BudgetPeriod.monthly,
               spentCents: spent,
@@ -424,6 +441,7 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
               BudgetAlertItem(
                 concept: concept,
                 subcategory: sub,
+                category: cat,
                 macroCategory: macro,
                 period: BudgetPeriod.weekly,
                 week: week,
@@ -460,7 +478,8 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
 
       final concept = tx.conceptId == null ? null : conceptById[tx.conceptId!];
       final sub = concept == null ? null : subById[concept.subcategoryId];
-      final macro = sub == null ? null : macroById[sub.macroCategoryId];
+      final cat = sub == null ? null : catById[sub.categoryId];
+      final macro = cat == null ? null : macroById[cat.macroCategoryId];
 
       overdueProjected.add(
         OverdueProjectedItem(
@@ -469,6 +488,7 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
           accountLabel: accountLabel,
           conceptName: concept?.name,
           subcategoryName: sub?.name,
+          categoryName: cat?.name,
           macroCategoryName: macro?.name,
         ),
       );

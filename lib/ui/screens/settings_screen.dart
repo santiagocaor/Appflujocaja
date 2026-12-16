@@ -1184,6 +1184,7 @@ class _ExportBackupDialog extends StatelessWidget {
                 'Esquema v${BackupService.currentSchemaVersion} · '
                 '${snapshot.accounts.length} cuentas · '
                 '${snapshot.macroCategories.length} macro-cat. · '
+                '${snapshot.categories.length} cat. · '
                 '${snapshot.subcategories.length} subcat. · '
                 '${snapshot.concepts.length} conceptos · '
                 '${snapshot.transactions.length} mov. · '
@@ -1386,7 +1387,7 @@ class _ImportBackupDialogState extends State<_ImportBackupDialog> {
                 style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
                 decoration: const InputDecoration(
                   labelText: 'Contenido JSON del respaldo',
-                  hintText: '{ "app": "app_flujocaja", "schemaVersion": 2, ... }',
+                  hintText: '{ "app": "app_flujocaja", "schemaVersion": 3, ... }',
                   border: OutlineInputBorder(),
                   alignLabelWithHint: true,
                 ),
@@ -1484,7 +1485,7 @@ class _ConfirmImportBackupDialog extends StatelessWidget {
               _SummaryRow(
                 label: 'Versión de esquema',
                 value: parsed.migratedFromLegacySchema
-                    ? 'v${parsed.schemaVersion} (migrado a 3 niveles)'
+                    ? 'v${parsed.schemaVersion} (migrado a 4 niveles)'
                     : 'v${parsed.schemaVersion}',
               ),
               _SummaryRow(
@@ -1500,6 +1501,10 @@ class _ConfirmImportBackupDialog extends StatelessWidget {
               _SummaryRow(
                 label: 'Macro-categorías',
                 value: '${snap.macroCategories.length}',
+              ),
+              _SummaryRow(
+                label: 'Categorías',
+                value: '${snap.categories.length}',
               ),
               _SummaryRow(
                 label: 'Subcategorías',

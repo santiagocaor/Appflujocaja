@@ -1,9 +1,9 @@
-/// Nivel 2 de la jerarquía:
-/// Macro-categoría -> Subcategoría -> Concepto.
+/// Nivel 3 de la jerarquía (bajo Categoría):
+/// Macro-categoría -> Categoría -> Subcategoría -> Concepto.
 class SubcategoryModel {
   const SubcategoryModel({
     required this.id,
-    required this.macroCategoryId,
+    required this.categoryId,
     required this.name,
     this.iconCodePoint,
     this.sortOrder = 0,
@@ -11,17 +11,17 @@ class SubcategoryModel {
   });
 
   final String id;
-  final String macroCategoryId;
+  final String categoryId;
   final String name;
 
-  /// Código de ícono opcional de Material Icons. Si es null, hereda de la Macro-categoría.
+  /// Código de ícono opcional de Material Icons. Si es null, hereda de la Categoría/Macro-categoría.
   final int? iconCodePoint;
   final int sortOrder;
   final bool isArchived;
 
   SubcategoryModel copyWith({
     String? id,
-    String? macroCategoryId,
+    String? categoryId,
     String? name,
     int? iconCodePoint,
     bool clearIconCodePoint = false,
@@ -30,7 +30,7 @@ class SubcategoryModel {
   }) {
     return SubcategoryModel(
       id: id ?? this.id,
-      macroCategoryId: macroCategoryId ?? this.macroCategoryId,
+      categoryId: categoryId ?? this.categoryId,
       name: name ?? this.name,
       iconCodePoint: clearIconCodePoint
           ? null
@@ -42,7 +42,7 @@ class SubcategoryModel {
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'id': id,
-    'macroCategoryId': macroCategoryId,
+    'categoryId': categoryId,
     'name': name,
     'iconCodePoint': iconCodePoint,
     'sortOrder': sortOrder,
@@ -52,8 +52,7 @@ class SubcategoryModel {
   factory SubcategoryModel.fromJson(Map<String, dynamic> json) {
     return SubcategoryModel(
       id: json['id'] as String,
-      macroCategoryId:
-          (json['macroCategoryId'] ?? json['categoryId']) as String,
+      categoryId: (json['categoryId'] ?? json['macroCategoryId']) as String,
       name: json['name'] as String,
       iconCodePoint: json['iconCodePoint'] as int?,
       sortOrder: (json['sortOrder'] as int?) ?? 0,
@@ -66,7 +65,7 @@ class SubcategoryModel {
     if (identical(this, other)) return true;
     return other is SubcategoryModel &&
         other.id == id &&
-        other.macroCategoryId == macroCategoryId &&
+        other.categoryId == categoryId &&
         other.name == name &&
         other.iconCodePoint == iconCodePoint &&
         other.sortOrder == sortOrder &&
@@ -76,7 +75,7 @@ class SubcategoryModel {
   @override
   int get hashCode => Object.hash(
     id,
-    macroCategoryId,
+    categoryId,
     name,
     iconCodePoint,
     sortOrder,

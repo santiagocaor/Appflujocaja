@@ -869,7 +869,7 @@ class _BudgetAlertsCard extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      '${item.macroCategory.name} › ${item.subcategory.name} · $periodLabel',
+                      '${item.macroCategory.name} › ${item.category.name} › ${item.subcategory.name} · $periodLabel',
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: AppTheme.textSecondary,
                       ),

@@ -5,6 +5,7 @@ import 'package:app_flujocaja/core/utils/money.dart';
 import 'package:app_flujocaja/core/utils/week_calculator.dart';
 import 'package:app_flujocaja/models/account_model.dart';
 import 'package:app_flujocaja/models/app_settings_model.dart';
+import 'package:app_flujocaja/models/category_model.dart';
 import 'package:app_flujocaja/models/concept_model.dart';
 import 'package:app_flujocaja/models/macro_category_model.dart';
 import 'package:app_flujocaja/models/recurrence_exception_model.dart';
@@ -51,6 +52,7 @@ void main() {
         final initialSnapshot = await repo1.loadSnapshot();
         expect(initialSnapshot.accounts, isNotEmpty);
         expect(initialSnapshot.macroCategories, isNotEmpty);
+        expect(initialSnapshot.categories, isNotEmpty);
         expect(initialSnapshot.subcategories, isNotEmpty);
         expect(initialSnapshot.concepts, isNotEmpty);
         expect(initialSnapshot.recurringRules, isNotEmpty);
@@ -90,7 +92,7 @@ void main() {
     );
 
     test(
-      'persiste CRUD completo de las 8 colecciones (3 niveles jerárquicos) tras reinicio',
+      'persiste CRUD completo de las 9 colecciones (4 niveles jerárquicos) tras reinicio',
       () async {
         final emptySeed = CashFlowSnapshot(
           settings: AppSettingsModel(
@@ -99,6 +101,7 @@ void main() {
           ),
           accounts: const <AccountModel>[],
           macroCategories: const <MacroCategoryModel>[],
+          categories: const <CategoryModel>[],
           subcategories: const <SubcategoryModel>[],
           concepts: const <ConceptModel>[],
           transactions: const <TransactionModel>[],
@@ -131,10 +134,17 @@ void main() {
           iconCodePoint: 0xe318,
           sortOrder: 1,
         );
+        const category = CategoryModel(
+          id: 'cat_1',
+          macroCategoryId: 'macro_1',
+          name: 'Vivienda',
+          iconCodePoint: 0xe318,
+          sortOrder: 1,
+        );
         const subcategory = SubcategoryModel(
           id: 'sub_1',
-          macroCategoryId: 'macro_1',
-          name: 'Hogar',
+          categoryId: 'cat_1',
+          name: 'Servicios hogar',
           iconCodePoint: 0xe318,
           sortOrder: 1,
         );
@@ -180,6 +190,7 @@ void main() {
         await repo1.saveAccount(accountA);
         await repo1.saveAccount(accountB);
         await repo1.saveMacroCategory(macro);
+        await repo1.saveCategory(category);
         await repo1.saveSubcategory(subcategory);
         await repo1.saveConcept(concept);
         await repo1.saveTransaction(tx);
@@ -207,6 +218,7 @@ void main() {
         expect(snap.accounts.length, 2);
         expect(snap.accounts, containsAll(<AccountModel>[accountA, accountB]));
         expect(snap.macroCategories, <MacroCategoryModel>[macro]);
+        expect(snap.categories, <CategoryModel>[category]);
         expect(snap.subcategories, <SubcategoryModel>[subcategory]);
         expect(snap.concepts, <ConceptModel>[concept]);
         expect(snap.transactions, <TransactionModel>[tx]);
@@ -221,6 +233,7 @@ void main() {
           ),
           accounts: const <AccountModel>[accountA],
           macroCategories: const <MacroCategoryModel>[],
+          categories: const <CategoryModel>[],
           subcategories: const <SubcategoryModel>[],
           concepts: const <ConceptModel>[],
           transactions: const <TransactionModel>[],
@@ -253,9 +266,9 @@ void main() {
     );
 
     test(
-      'migra automáticamente esquema previo de 2 niveles (categories -> subcategories) a 3 niveles sin perder datos',
+      'migra automáticamente esquema previo de 2 niveles (categories -> subcategories) a 4 niveles sin perder datos',
       () async {
-        const prefix = 'test_migrate_';
+        const prefix = 'test_migrate_v1_';
         final settingsBox = await Hive.openBox<String>('${prefix}settings');
         final legacyCatBox = await Hive.openBox<String>('${prefix}categories');
         final legacySubBox = await Hive.openBox<String>(
@@ -317,8 +330,11 @@ void main() {
         final snap = await repo.loadSnapshot();
 
         expect(snap.macroCategories.length, 2);
+        expect(snap.categories.length, 1);
+        expect(snap.categories.first.name, 'Vivienda');
         expect(snap.subcategories.length, 1);
         expect(snap.subcategories.first.id, 'cat_housing');
+        expect(snap.subcategories.first.categoryId, snap.categories.first.id);
         expect(snap.subcategories.first.name, 'Vivienda');
         expect(snap.concepts.length, 1);
         expect(snap.concepts.first.id, 'sub_rent');
@@ -326,6 +342,94 @@ void main() {
         expect(snap.concepts.first.name, 'Alquiler');
         expect(snap.transactions.length, 1);
         expect(snap.transactions.first.conceptId, 'sub_rent');
+        await repo.close();
+      },
+    );
+
+    test(
+      'migra automáticamente esquema previo de 3 niveles (v2) a 4 niveles sin perder datos ni IDs',
+      () async {
+        const prefix = 'test_migrate_v2_';
+        final settingsBox = await Hive.openBox<String>('${prefix}settings');
+        final macroBox = await Hive.openBox<String>('${prefix}macro_categories');
+        final subBox = await Hive.openBox<String>('${prefix}subcategories');
+        final conceptBox = await Hive.openBox<String>('${prefix}concepts');
+        final txBox = await Hive.openBox<String>('${prefix}transactions');
+
+        await settingsBox.put(
+          'app_settings',
+          jsonEncode(<String, dynamic>{
+            'startDate': '2026-12-07',
+            'lowBalanceThresholdCents': 0,
+          }),
+        );
+        await macroBox.put(
+          'macro_fixed',
+          jsonEncode(<String, dynamic>{
+            'id': 'macro_fixed',
+            'name': 'Gastos Fijos',
+            'type': 'expense',
+            'colorValue': 0xFF3949AB,
+            'iconCodePoint': 0xe318,
+            'sortOrder': 0,
+            'isArchived': false,
+          }),
+        );
+        await subBox.put(
+          'sub_housing',
+          jsonEncode(<String, dynamic>{
+            'id': 'sub_housing',
+            'macroCategoryId': 'macro_fixed',
+            'name': 'Vivienda',
+            'iconCodePoint': 0xe318,
+            'sortOrder': 0,
+            'isArchived': false,
+          }),
+        );
+        await conceptBox.put(
+          'concept_rent',
+          jsonEncode(<String, dynamic>{
+            'id': 'concept_rent',
+            'subcategoryId': 'sub_housing',
+            'name': 'Alquiler',
+            'budgetCents': 190000,
+            'budgetPeriod': 'monthly',
+            'sortOrder': 0,
+            'isArchived': false,
+          }),
+        );
+        await txBox.put(
+          'tx_1',
+          jsonEncode(<String, dynamic>{
+            'id': 'tx_1',
+            'type': 'expense',
+            'date': '2026-12-10',
+            'amountCents': 185000,
+            'description': 'Renta dic',
+            'status': 'actual',
+            'accountId': 'acc_1',
+            'conceptId': 'concept_rent',
+          }),
+        );
+
+        await settingsBox.close();
+        await macroBox.close();
+        await subBox.close();
+        await conceptBox.close();
+        await txBox.close();
+
+        final repo = await HiveCashFlowRepository.open(boxPrefix: prefix);
+        final snap = await repo.loadSnapshot();
+
+        expect(snap.macroCategories.single.id, 'macro_fixed');
+        expect(snap.categories.length, 1);
+        expect(snap.categories.single.macroCategoryId, 'macro_fixed');
+        expect(snap.categories.single.name, 'Vivienda');
+        expect(snap.subcategories.single.id, 'sub_housing');
+        expect(snap.subcategories.single.categoryId, snap.categories.single.id);
+        expect(snap.concepts.single.id, 'concept_rent');
+        expect(snap.concepts.single.subcategoryId, 'sub_housing');
+        expect(snap.transactions.single.conceptId, 'concept_rent');
         await repo.close();
       },
     );

@@ -18,11 +18,11 @@ void main() {
     await initializeDateFormatting('es_CO', null);
   });
 
-  group('Fase 3 - Jerarquía CRUD (Macro-categoría -> Subcategoría -> Concepto)', () {
+  group('Fase 3 - Jerarquía CRUD (Macro-categoría -> Categoría -> Subcategoría -> Concepto)', () {
     testWidgets(
-      'crea Macro-categoría, Subcategoría y Concepto con presupuesto, y los refleja en la matriz',
+      'crea Macro-categoría, Categoría, Subcategoría y Concepto con presupuesto, y archiva preservando historial',
       (WidgetTester tester) async {
-        tester.view.physicalSize = const Size(1280, 960);
+        tester.view.physicalSize = const Size(1280, 1280);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(() {
           tester.view.resetPhysicalSize();
@@ -76,10 +76,37 @@ void main() {
         );
         expect(createdMacro.type, MacroCategoryType.expense);
 
-        // 2. Crear Subcategoría "Fondos" dentro de "Ahorro e Inversión"
+        // 2. Crear Categoría "Inversiones" dentro de "Ahorro e Inversión"
         final listScrollable = find.byType(Scrollable).first;
+        final addCatBtn = find.byKey(
+          ValueKey<String>('add_cat_${createdMacro.id}'),
+        );
+        await tester.scrollUntilVisible(
+          addCatBtn,
+          300,
+          scrollable: listScrollable,
+        );
+        await tester.tap(addCatBtn);
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('cat_dialog_name')),
+          'Inversiones',
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('cat_dialog_confirm')),
+        );
+        await tester.pumpAndSettle();
+
+        final snapAfterCat = await repo.loadSnapshot();
+        final createdCat = snapAfterCat.categories.firstWhere(
+          (c) => c.name == 'Inversiones',
+        );
+        expect(createdCat.macroCategoryId, createdMacro.id);
+
+        // 3. Crear Subcategoría "Fondos" dentro de "Inversiones"
         final addSubBtn = find.byKey(
-          ValueKey<String>('add_sub_${createdMacro.id}'),
+          ValueKey<String>('add_sub_${createdCat.id}'),
         );
         await tester.scrollUntilVisible(
           addSubBtn,
@@ -102,9 +129,9 @@ void main() {
         final createdSub = snapAfterSub.subcategories.firstWhere(
           (s) => s.name == 'Fondos',
         );
-        expect(createdSub.macroCategoryId, createdMacro.id);
+        expect(createdSub.categoryId, createdCat.id);
 
-        // 3. Crear Concepto "CDT Mensual" con presupuesto mensual de CA$300
+        // 4. Crear Concepto "CDT Mensual" con presupuesto mensual de CA$300
         final addConceptBtn = find.byKey(
           ValueKey<String>('add_concept_${createdSub.id}'),
         );
@@ -175,7 +202,7 @@ void main() {
     testWidgets(
       'marca como Realizado, edita "Solo esta", edita "Esta y las siguientes" y elimina ocurrencia sin duplicar',
       (WidgetTester tester) async {
-        tester.view.physicalSize = const Size(1280, 960);
+        tester.view.physicalSize = const Size(1280, 1280);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(() {
           tester.view.resetPhysicalSize();
@@ -319,7 +346,7 @@ void main() {
     testWidgets(
       'convierte un ingreso único existente en recurrente Quincenal fijo (1 y 15) sin duplicar',
       (WidgetTester tester) async {
-        tester.view.physicalSize = const Size(1280, 960);
+        tester.view.physicalSize = const Size(1280, 1280);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(() {
           tester.view.resetPhysicalSize();

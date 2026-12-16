@@ -1,5 +1,6 @@
 import '../models/account_model.dart';
 import '../models/app_settings_model.dart';
+import '../models/category_model.dart';
 import '../models/concept_model.dart';
 import '../models/macro_category_model.dart';
 import '../models/recurrence_exception_model.dart';
@@ -17,6 +18,9 @@ class InMemoryCashFlowRepository implements CashFlowRepository {
       },
       _macroCategories = <String, MacroCategoryModel>{
         for (final m in initialData.macroCategories) m.id: m,
+      },
+      _categories = <String, CategoryModel>{
+        for (final c in initialData.categories) c.id: c,
       },
       _subcategories = <String, SubcategoryModel>{
         for (final s in initialData.subcategories) s.id: s,
@@ -37,6 +41,7 @@ class InMemoryCashFlowRepository implements CashFlowRepository {
   AppSettingsModel _settings;
   final Map<String, AccountModel> _accounts;
   final Map<String, MacroCategoryModel> _macroCategories;
+  final Map<String, CategoryModel> _categories;
   final Map<String, SubcategoryModel> _subcategories;
   final Map<String, ConceptModel> _concepts;
   final Map<String, TransactionModel> _transactions;
@@ -51,6 +56,7 @@ class InMemoryCashFlowRepository implements CashFlowRepository {
       macroCategories: List<MacroCategoryModel>.unmodifiable(
         _macroCategories.values,
       ),
+      categories: List<CategoryModel>.unmodifiable(_categories.values),
       subcategories: List<SubcategoryModel>.unmodifiable(_subcategories.values),
       concepts: List<ConceptModel>.unmodifiable(_concepts.values),
       transactions: List<TransactionModel>.unmodifiable(_transactions.values),
@@ -97,6 +103,20 @@ class InMemoryCashFlowRepository implements CashFlowRepository {
   @override
   Future<void> deleteMacroCategory(String id) async {
     _macroCategories.remove(id);
+  }
+
+  @override
+  Future<List<CategoryModel>> getCategories() async =>
+      List<CategoryModel>.unmodifiable(_categories.values);
+
+  @override
+  Future<void> saveCategory(CategoryModel category) async {
+    _categories[category.id] = category;
+  }
+
+  @override
+  Future<void> deleteCategory(String id) async {
+    _categories.remove(id);
   }
 
   @override
@@ -180,6 +200,9 @@ class InMemoryCashFlowRepository implements CashFlowRepository {
     _macroCategories
       ..clear()
       ..addEntries(snapshot.macroCategories.map((m) => MapEntry(m.id, m)));
+    _categories
+      ..clear()
+      ..addEntries(snapshot.categories.map((c) => MapEntry(c.id, c)));
     _subcategories
       ..clear()
       ..addEntries(snapshot.subcategories.map((s) => MapEntry(s.id, s)));

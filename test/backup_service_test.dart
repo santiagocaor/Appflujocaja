@@ -4,6 +4,7 @@ import 'package:app_flujocaja/core/utils/money.dart';
 import 'package:app_flujocaja/main.dart';
 import 'package:app_flujocaja/models/account_model.dart';
 import 'package:app_flujocaja/models/app_settings_model.dart';
+import 'package:app_flujocaja/models/category_model.dart';
 import 'package:app_flujocaja/models/concept_model.dart';
 import 'package:app_flujocaja/models/macro_category_model.dart';
 import 'package:app_flujocaja/models/recurrence_exception_model.dart';
@@ -27,7 +28,7 @@ void main() {
 
   group('BackupService - serialización, schemaVersion y migración', () {
     test(
-      'encodeSnapshot y parseBackupJson conservan las 8 colecciones y schemaVersion v2 en round-trip',
+      'encodeSnapshot y parseBackupJson conservan las 9 colecciones y schemaVersion v3 en round-trip',
       () {
         final fixedToday = DateTime(2026, 12, 15);
         final seed = MockSeedService.createSeedData(referenceToday: fixedToday);
@@ -45,6 +46,7 @@ void main() {
         expect(parsed.snapshot.settings, seed.settings);
         expect(parsed.snapshot.accounts, seed.accounts);
         expect(parsed.snapshot.macroCategories, seed.macroCategories);
+        expect(parsed.snapshot.categories, seed.categories);
         expect(parsed.snapshot.subcategories, seed.subcategories);
         expect(parsed.snapshot.concepts, seed.concepts);
         expect(parsed.snapshot.transactions, seed.transactions);
@@ -54,7 +56,7 @@ void main() {
     );
 
     test(
-      'importa respaldo v1 (esquema de 2 niveles) y migra automáticamente a 3 niveles',
+      'importa respaldo v1 (esquema de 2 niveles) y migra automáticamente a 4 niveles',
       () {
         final v1Json = jsonEncode(<String, dynamic>{
           'app': BackupService.appIdentifier,
@@ -117,10 +119,101 @@ void main() {
         expect(parsed.schemaVersion, 1);
         expect(parsed.migratedFromLegacySchema, isTrue);
         expect(parsed.snapshot.macroCategories.length, 2);
+        expect(parsed.snapshot.categories.single.name, 'Vivienda');
         expect(parsed.snapshot.subcategories.single.id, 'cat_housing');
+        expect(
+          parsed.snapshot.subcategories.single.categoryId,
+          parsed.snapshot.categories.single.id,
+        );
         expect(parsed.snapshot.concepts.single.id, 'sub_rent');
         expect(parsed.snapshot.concepts.single.subcategoryId, 'cat_housing');
         expect(parsed.snapshot.transactions.single.conceptId, 'sub_rent');
+      },
+    );
+
+    test(
+      'importa respaldo v2 (esquema de 3 niveles) y migra automáticamente a 4 niveles',
+      () {
+        final v2Json = jsonEncode(<String, dynamic>{
+          'app': BackupService.appIdentifier,
+          'schemaVersion': 2,
+          'exportedAt': '2026-12-10T12:00:00.000Z',
+          'data': <String, dynamic>{
+            'settings': <String, dynamic>{
+              'startDate': '2026-12-07',
+              'lowBalanceThresholdCents': 0,
+            },
+            'accounts': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': 'acc_1',
+                'name': 'Banco',
+                'type': 'bank',
+                'initialBalanceCents': 200000,
+                'isArchived': false,
+              },
+            ],
+            'macroCategories': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': 'macro_fixed',
+                'name': 'Gastos Fijos',
+                'type': 'expense',
+                'colorValue': 0xFF3949AB,
+                'iconCodePoint': 0xe318,
+                'sortOrder': 0,
+                'isArchived': false,
+              },
+            ],
+            'subcategories': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': 'sub_housing',
+                'macroCategoryId': 'macro_fixed',
+                'name': 'Vivienda',
+                'iconCodePoint': 0xe318,
+                'sortOrder': 0,
+                'isArchived': false,
+              },
+            ],
+            'concepts': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': 'concept_rent',
+                'subcategoryId': 'sub_housing',
+                'name': 'Alquiler',
+                'budgetCents': 190000,
+                'budgetPeriod': 'monthly',
+                'sortOrder': 0,
+                'isArchived': false,
+              },
+            ],
+            'transactions': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': 'tx_1',
+                'type': 'expense',
+                'date': '2026-12-10',
+                'amountCents': 185000,
+                'description': 'Pago alquiler',
+                'status': 'actual',
+                'accountId': 'acc_1',
+                'conceptId': 'concept_rent',
+              },
+            ],
+            'recurringRules': <Map<String, dynamic>>[],
+            'recurrenceExceptions': <Map<String, dynamic>>[],
+          },
+        });
+
+        final parsed = BackupService.parseBackupJson(v2Json);
+        expect(parsed.schemaVersion, 2);
+        expect(parsed.migratedFromLegacySchema, isTrue);
+        expect(parsed.snapshot.macroCategories.single.id, 'macro_fixed');
+        expect(parsed.snapshot.categories.single.macroCategoryId, 'macro_fixed');
+        expect(parsed.snapshot.categories.single.name, 'Vivienda');
+        expect(parsed.snapshot.subcategories.single.id, 'sub_housing');
+        expect(
+          parsed.snapshot.subcategories.single.categoryId,
+          parsed.snapshot.categories.single.id,
+        );
+        expect(parsed.snapshot.concepts.single.id, 'concept_rent');
+        expect(parsed.snapshot.transactions.single.conceptId, 'concept_rent');
       },
     );
 
@@ -242,10 +335,17 @@ void main() {
               iconCodePoint: Icons.home_outlined.codePoint,
             ),
           ],
+          categories: const <CategoryModel>[
+            CategoryModel(
+              id: 'cat_imp_1',
+              macroCategoryId: 'macro_imp_1',
+              name: 'Categoría Importada',
+            ),
+          ],
           subcategories: const <SubcategoryModel>[
             SubcategoryModel(
               id: 'sub_imp_1',
-              macroCategoryId: 'macro_imp_1',
+              categoryId: 'cat_imp_1',
               name: 'Sub Importada',
             ),
           ],
@@ -304,7 +404,7 @@ void main() {
 
         // Verificar diálogo de confirmación previa con aviso y resumen
         expect(find.text('Confirmar importación de respaldo'), findsOneWidget);
-        expect(find.text('v2'), findsOneWidget);
+        expect(find.text('v3'), findsOneWidget);
         expect(
           find.textContaining('reemplazará todos los datos actuales'),
           findsOneWidget,

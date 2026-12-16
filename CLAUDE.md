@@ -20,7 +20,8 @@ Aplicación multiplataforma en **Flutter** (*mobile-first*, con soporte para Web
 - **Transferencias:** Tienen cuenta origen y destino, sin categoría. No suman a Total Ingresos ni a Total Gastos y no alteran el saldo global. Se muestran en sección informativa aparte.
 - **Recurrencias:** Generadas al vuelo por `RecurrenceEngine` para el rango consultado (sin persistir instancias). Ediciones/eliminaciones puntuales y marcar como Realizado guardan `RecurrenceException` por fecha original.
 - **Estados (`projected` / `actual`):** Marcar como Realizado modifica el mismo registro (o crea excepción `modified` con estado `actual` si proviene de una recurrencia), sin duplicar registros.
-- **Jerarquía de clasificación (3 niveles bajo Ingresos / Gastos):** `Macro-categoría → Subcategoría → Concepto`. Los movimientos (`income` / `expense`) y presupuestos opcionales se asocian al **Concepto**, con subtotales colapsables automáticos en Subcategoría y Macro-categoría.
+- **Jerarquía de clasificación (4 niveles bajo Ingresos / Gastos):** `Macro-categoría → Categoría → Subcategoría → Concepto`. Los movimientos (`income` / `expense`) y presupuestos opcionales se asocian al **Concepto**, con subtotales colapsables automáticos en Subcategoría, Categoría y Macro-categoría, más selector rápido de nivel de agrupación en la matriz (`Macro / Cat. / Sub. / Todo`).
+- **Migración automática de esquemas:** Hive y `BackupService` (`schemaVersion: 3`) migran automáticamente respaldos y bases previas de 2 niveles (v1) y 3 niveles (v2) a 4 niveles (v3) preservando IDs y movimientos.
 - **Seguimiento:** Este archivo (`CLAUDE.md`) mantiene el plan y estado de las fases.
 
 ---
@@ -32,6 +33,7 @@ Aplicación multiplataforma en **Flutter** (*mobile-first*, con soporte para Web
 - `models/`: modelos inmutables con `toJson` / `fromJson` manuales:
   - `account_model.dart`
   - `macro_category_model.dart`
+  - `category_model.dart`
   - `subcategory_model.dart`
   - `concept_model.dart`
   - `transaction_model.dart`
@@ -54,7 +56,7 @@ Aplicación multiplataforma en **Flutter** (*mobile-first*, con soporte para Web
 
 1. **Fecha de inicio:** Configurable, normalizada al inicio de su tramo semanal dentro del mes (lunes o día `1` del mes). Los saldos iniciales de cada cuenta corresponden al inicio de esa semana. No se admiten movimientos anteriores a esa semana.
 2. **Arrastre continuo (rollover):** `Saldo Final(N) = Saldo Inicial(N) + Ingresos(N) − Gastos(N)`. `Saldo Inicial(N+1) = Saldo Final(N)` sin cortes entre meses ni años.
-3. **Tipos de movimiento:** `income` y `expense` deducen su tipo de la Macro-categoría raíz de su Concepto (`Macro-categoría → Subcategoría → Concepto`). `transfer` solo requiere cuentas origen/destino distintas.
+3. **Tipos de movimiento:** `income` y `expense` deducen su tipo de la Macro-categoría raíz de su Concepto (`Macro-categoría → Categoría → Subcategoría → Concepto`). `transfer` solo requiere cuentas origen/destino distintas.
 4. **Recurrencias:** `Única`, `Semanal`, `Cada 14 días (biweekly)`, `Quincenal fijo (2 veces al mes)` (dos días fijos del mes, ej. 1 y 15 o 15 y 30/fin de mes), `Mensual` (día fijo; si no existe en el mes, último día del mes) y `Cada X días`. Con fin opcional por fecha o cantidad de repeticiones.
 5. **Alertas:** Saldo Final por debajo del umbral mínimo configurable (default `0`) en rojo suave; subcategorías sobre presupuesto en ámbar (Fase 4); proyectados con fecha anterior a hoy señalados como pendientes de confirmar.
 
@@ -66,6 +68,6 @@ Aplicación multiplataforma en **Flutter** (*mobile-first*, con soporte para Web
 | --- | --- | --- |
 | **Fase 1** | Proyecto base, modelos, `WeekCalculator`, `RecurrenceEngine`, cálculo de saldos, `MockSeedService`, tabla matriz funcional con modal de detalle (solo lectura y `+ Agregar aquí` en memoria) y pruebas unitarias. | **Completada** |
 | **Fase 2** | Persistencia con `hive_ce` (`HiveCashFlowRepository`) y pantalla de configuración (fecha de inicio, saldos iniciales por cuenta, umbral de alerta). | **Completada** |
-| **Fase 3** | CRUD completo de jerarquía (`Macro-categorías → Subcategorías → Conceptos`), marcar como Realizado, edición y eliminación de movimientos, y edición/eliminación de recurrencias ("solo esta" / "esta y las siguientes"). | **Completada** |
+| **Fase 3** | CRUD completo de jerarquía de 4 niveles (`Macro-categorías → Categorías → Subcategorías → Conceptos`) con agrupación rápida en matriz, marcar como Realizado, edición y eliminación de movimientos, y edición/eliminación de recurrencias ("solo esta" / "esta y las siguientes"). | **Completada** |
 | **Fase 4** | Dashboard con gráficos (`fl_chart`), alertas de presupuesto y proyectados vencidos. | **Completada** |
 | **Fase 5** | Exportar e importar respaldo completo en JSON con `schemaVersion` y confirmación previa. | **Completada** |
