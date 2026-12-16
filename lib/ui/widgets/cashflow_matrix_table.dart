@@ -66,6 +66,12 @@ class CashflowMatrixTable extends ConsumerWidget {
   static String _categoryNodeKey(String id) => 'cat_$id';
   static String _subcategoryNodeKey(String id) => 'sub_$id';
 
+  static bool _isMirrorSubcategory(CategoryModel cat, List<SubcategoryGroup> subs) {
+    return subs.length == 1 &&
+        subs.first.subcategory.name.trim().toLowerCase() ==
+            cat.name.trim().toLowerCase();
+  }
+
   void _appendHierarchyRows(
     List<_MatrixRowSpec> rows,
     List<MacroCategoryGroup> groups,
@@ -90,16 +96,19 @@ class CashflowMatrixTable extends ConsumerWidget {
             ),
           );
           if (!collapsedNodes.contains(_categoryNodeKey(cat.id))) {
+            final isMirror = _isMirrorSubcategory(cat, catGroup.subcategories);
             for (final subGroup in catGroup.subcategories) {
               final sub = subGroup.subcategory;
-              rows.add(
-                _MatrixRowSpec(
-                  kind: _MatrixRowKind.subcategory,
-                  macroCategory: macro,
-                  category: cat,
-                  subcategory: sub,
-                ),
-              );
+              if (!isMirror) {
+                rows.add(
+                  _MatrixRowSpec(
+                    kind: _MatrixRowKind.subcategory,
+                    macroCategory: macro,
+                    category: cat,
+                    subcategory: sub,
+                  ),
+                );
+              }
               if (!collapsedNodes.contains(_subcategoryNodeKey(sub.id))) {
                 for (final concept in subGroup.concepts) {
                   rows.add(

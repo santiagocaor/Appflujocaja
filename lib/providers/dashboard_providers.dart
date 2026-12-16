@@ -107,7 +107,11 @@ class OverdueProjectedItem {
     final parts = <String>[
       if (macroCategoryName != null) macroCategoryName!,
       if (categoryName != null) categoryName!,
-      if (subcategoryName != null) subcategoryName!,
+      if (subcategoryName != null &&
+          (categoryName == null ||
+              subcategoryName!.trim().toLowerCase() !=
+                  categoryName!.trim().toLowerCase()))
+        subcategoryName!,
       if (conceptName != null) conceptName!,
     ];
     return parts.isEmpty ? 'Movimiento' : parts.join(' › ');

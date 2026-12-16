@@ -143,7 +143,11 @@ class CellDetailModalContent extends ConsumerWidget {
     final hierarchySegments = <String>[
       if (macroCategory != null) macroCategory!.name,
       if (category != null) category!.name,
-      if (subcategory != null) subcategory!.name,
+      if (subcategory != null &&
+          (category == null ||
+              subcategory!.name.trim().toLowerCase() !=
+                  category!.name.trim().toLowerCase()))
+        subcategory!.name,
     ];
     final String subtitle = isTransfers
         ? 'Sem ${week.weekIndexInMonth} · ${week.formatHeaderRange()}'

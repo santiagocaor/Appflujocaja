@@ -98,7 +98,24 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
       isArchived: existing?.isArchived ?? false,
     );
 
-    await ref.read(cashFlowDataProvider.notifier).saveCategory(model);
+    final notifier = ref.read(cashFlowDataProvider.notifier);
+    await notifier.saveCategory(model);
+
+    // Si la categoría tenía una única subcategoría espejo con el mismo nombre
+    // antiguo, sincronizar su nombre para no reintroducir filas repetidas.
+    if (existing != null &&
+        existing.name.trim().toLowerCase() != result.name.trim().toLowerCase()) {
+      final childSubs = snapshot.subcategories
+          .where((s) => s.categoryId == existing.id)
+          .toList();
+      if (childSubs.length == 1 &&
+          childSubs.first.name.trim().toLowerCase() ==
+              existing.name.trim().toLowerCase()) {
+        await notifier.saveSubcategory(
+          childSubs.first.copyWith(name: result.name),
+        );
+      }
+    }
   }
 
   Future<void> _openSubcategoryDialog({
@@ -868,6 +885,25 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
         .toList()
       ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
 
+    final SubcategoryModel? mirrorSub =
+        subs.length == 1 &&
+            subs.first.name.trim().toLowerCase() ==
+                category.name.trim().toLowerCase() &&
+            subs.first.isArchived == category.isArchived
+        ? subs.first
+        : null;
+
+    final mirrorConcepts = mirrorSub == null
+        ? const <ConceptModel>[]
+        : (snapshot.concepts
+              .where(
+                (c) =>
+                    c.subcategoryId == mirrorSub.id &&
+                    (_showArchived || !c.isArchived),
+              )
+              .toList()
+            ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)));
+
     return Container(
       decoration: BoxDecoration(
         color: AppTheme.surfaceSubtle,
@@ -928,7 +964,9 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                         ],
                       ),
                       Text(
-                        'Categoría · ${subs.length} subcategoría(s)',
+                        mirrorSub != null
+                            ? 'Categoría · ${mirrorConcepts.length} concepto(s)'
+                            : 'Categoría · ${subs.length} subcategoría(s)',
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
@@ -936,6 +974,22 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                     ],
                   ),
                 ),
+                if (!macro.isArchived &&
+                    !category.isArchived &&
+                    mirrorSub != null)
+                  TextButton.icon(
+                    key: ValueKey<String>('add_concept_${mirrorSub.id}'),
+                    onPressed: () => _openConceptDialog(
+                      snapshot: snapshot,
+                      parentMacro: macro,
+                      parentSub: mirrorSub,
+                    ),
+                    icon: const Icon(Icons.add, size: 15),
+                    label: const Text('Concepto'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
                 if (!macro.isArchived && !category.isArchived)
                   TextButton.icon(
                     key: ValueKey<String>('add_sub_${category.id}'),
@@ -999,7 +1053,38 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
             ),
           ),
 
-          if (subs.isEmpty)
+          if (mirrorSub != null) ...<Widget>[
+            if (mirrorConcepts.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(44, 0, 12, 10),
+                child: Text(
+                  'Sin conceptos todavía.',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.outline,
+                  ),
+                ),
+              )
+            else ...<Widget>[
+              const Divider(height: 1),
+              for (var j = 0; j < mirrorConcepts.length; j++) ...<Widget>[
+                _buildConceptRow(
+                  theme: theme,
+                  snapshot: snapshot,
+                  macro: macro,
+                  sub: mirrorSub,
+                  concept: mirrorConcepts[j],
+                ),
+                if (j < mirrorConcepts.length - 1)
+                  Divider(
+                    height: 1,
+                    indent: 34,
+                    color: theme.colorScheme.outlineVariant.withValues(
+                      alpha: 0.5,
+                    ),
+                  ),
+              ],
+            ],
+          ] else if (subs.isEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(44, 0, 12, 10),
               child: Text(
@@ -1995,10 +2080,15 @@ class _ConceptEditorDialogState extends State<_ConceptEditorDialog> {
                   items: widget.availableSubcategories.map((sub) {
                     final catName =
                         widget.categoryById[sub.categoryId]?.name ?? '';
+                    final sameName =
+                        catName.trim().toLowerCase() ==
+                        sub.name.trim().toLowerCase();
                     return DropdownMenuItem<String>(
                       value: sub.id,
                       child: Text(
-                        catName.isEmpty ? sub.name : '$catName › ${sub.name}',
+                        catName.isEmpty || sameName
+                            ? sub.name
+                            : '$catName › ${sub.name}',
                         overflow: TextOverflow.ellipsis,
                       ),
                     );

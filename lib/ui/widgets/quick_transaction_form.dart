@@ -1094,7 +1094,12 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
-                                      '${opt.concept.name} (${opt.category.name} › ${opt.subcategory.name})',
+                                      opt.category.name.trim().toLowerCase() ==
+                                              opt.subcategory.name
+                                                  .trim()
+                                                  .toLowerCase()
+                                          ? '${opt.concept.name} (${opt.category.name})'
+                                          : '${opt.concept.name} (${opt.category.name} › ${opt.subcategory.name})',
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
@@ -1132,10 +1137,17 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Text(
-                            '${conceptOption.macroCategory.type.labelEs} · '
-                            '${conceptOption.macroCategory.name} › '
-                            '${conceptOption.category.name} › '
-                            '${conceptOption.subcategory.name}',
+                            conceptOption.category.name.trim().toLowerCase() ==
+                                    conceptOption.subcategory.name
+                                        .trim()
+                                        .toLowerCase()
+                                ? '${conceptOption.macroCategory.type.labelEs} · '
+                                      '${conceptOption.macroCategory.name} › '
+                                      '${conceptOption.category.name}'
+                                : '${conceptOption.macroCategory.type.labelEs} · '
+                                      '${conceptOption.macroCategory.name} › '
+                                      '${conceptOption.category.name} › '
+                                      '${conceptOption.subcategory.name}',
                             style: theme.textTheme.labelSmall?.copyWith(
                               color:
                                   conceptOption.macroCategory.type ==
