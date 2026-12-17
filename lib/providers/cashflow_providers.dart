@@ -409,6 +409,14 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
             )
             .isNotEmpty;
 
+    // Estado propio de la ocurrencia editada (p. ej. ya marcada Realizada),
+    // que se conserva en la primera ocurrencia de la serie resultante.
+    final actedStatus = _findException(
+      snapshotBefore.recurrenceExceptions,
+      originalRule.id,
+      normalizedOcc,
+    )?.overrideStatus;
+
     // Las ocurrencias desde el corte que ya fueron adelantadas antes del corte
     // se conservan como movimientos únicos; el resto de excepciones se elimina.
     final detachResult = await _detachOccurrencesFromSplit(
@@ -443,6 +451,7 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
         updated,
         detachResult.detachedOriginalDates,
       );
+      await _carryOverFirstOccurrenceStatus(updated, actedStatus);
       return;
     }
 
@@ -478,6 +487,7 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
       newRule,
       detachResult.detachedOriginalDates,
     );
+    await _carryOverFirstOccurrenceStatus(newRule, actedStatus);
   }
 
   /// Elimina una recurrencia desde [occurrenceOriginalDate] en adelante ("esta y las siguientes").
@@ -941,6 +951,35 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
         ),
       );
     }
+  }
+
+  /// Conserva en la primera ocurrencia de [rule] el estado propio [status] de
+  /// la ocurrencia editada, si difiere del estado por defecto de la serie.
+  Future<void> _carryOverFirstOccurrenceStatus(
+    RecurringRuleModel rule,
+    TransactionStatus? status,
+  ) async {
+    if (status == null || status == rule.defaultStatus) return;
+    final first = rule.startDate;
+    final generatesFirst = ref
+        .read(recurrenceEngineProvider)
+        .generateInstances(
+          rules: <RecurringRuleModel>[rule],
+          exceptions: const <RecurrenceExceptionModel>[],
+          rangeStart: first,
+          rangeEnd: first,
+        )
+        .isNotEmpty;
+    if (!generatesFirst) return;
+    await saveRecurrenceException(
+      RecurrenceExceptionModel(
+        id: _exceptionId(rule.id, first),
+        ruleId: rule.id,
+        originalDate: first,
+        exceptionType: RecurrenceExceptionType.modified,
+        overrideStatus: status,
+      ),
+    );
   }
 
   static String _exceptionId(String ruleId, DateTime originalDate) =>
