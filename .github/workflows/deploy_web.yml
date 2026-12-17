@@ -31,6 +31,10 @@ jobs:
       - name: Instalar dependencias
         run: flutter pub get
 
+      # No publicar una versión con pruebas rotas.
+      - name: Ejecutar pruebas
+        run: flutter test
+
       - name: Compilar aplicación Web
         run: flutter build web --release --base-href "/Appflujocaja/"
 
