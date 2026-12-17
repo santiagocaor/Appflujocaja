@@ -234,6 +234,17 @@ class BackupService {
         RecurrenceExceptionModel.fromJson,
       );
 
+      _validateReferences(
+        accounts: accounts,
+        macroCategories: macroCategories,
+        categories: categories,
+        subcategories: subcategories,
+        concepts: concepts,
+        transactions: transactions,
+        recurringRules: recurringRules,
+        recurrenceExceptions: recurrenceExceptions,
+      );
+
       return ParsedBackup(
         schemaVersion: rawVersion,
         exportedAt: exportedAt,
@@ -259,6 +270,174 @@ class BackupService {
     } catch (e) {
       throw BackupFormatException(
         'Error leyendo los registros del respaldo: $e',
+      );
+    }
+  }
+
+  /// Valida la integridad referencial del respaldo antes de aceptarlo, para no
+  /// importar datos que la app no puede mostrar de forma coherente (por ejemplo,
+  /// movimientos que suman en los totales semanales pero no tienen fila en la
+  /// matriz porque su concepto no existe).
+  static void _validateReferences({
+    required List<AccountModel> accounts,
+    required List<MacroCategoryModel> macroCategories,
+    required List<CategoryModel> categories,
+    required List<SubcategoryModel> subcategories,
+    required List<ConceptModel> concepts,
+    required List<TransactionModel> transactions,
+    required List<RecurringRuleModel> recurringRules,
+    required List<RecurrenceExceptionModel> recurrenceExceptions,
+  }) {
+    Set<String> uniqueIds<T>(
+      List<T> items,
+      String Function(T) idOf,
+      String label,
+    ) {
+      final ids = <String>{};
+      for (final item in items) {
+        final id = idOf(item);
+        if (!ids.add(id)) {
+          throw BackupFormatException('ID duplicado en $label: "$id".');
+        }
+      }
+      return ids;
+    }
+
+    final accountIds = uniqueIds(accounts, (a) => a.id, 'cuentas');
+    final macroById = <String, MacroCategoryModel>{
+      for (final m in macroCategories) m.id: m,
+    };
+    uniqueIds(macroCategories, (m) => m.id, 'macro-categorías');
+    final catById = <String, CategoryModel>{
+      for (final c in categories) c.id: c,
+    };
+    uniqueIds(categories, (c) => c.id, 'categorías');
+    final subById = <String, SubcategoryModel>{
+      for (final s in subcategories) s.id: s,
+    };
+    uniqueIds(subcategories, (s) => s.id, 'subcategorías');
+    final conceptById = <String, ConceptModel>{
+      for (final c in concepts) c.id: c,
+    };
+    uniqueIds(concepts, (c) => c.id, 'conceptos');
+    uniqueIds(transactions, (t) => t.id, 'movimientos');
+    final ruleIds = uniqueIds(recurringRules, (r) => r.id, 'recurrencias');
+    uniqueIds(recurrenceExceptions, (e) => e.id, 'excepciones de recurrencia');
+
+    for (final c in categories) {
+      if (!macroById.containsKey(c.macroCategoryId)) {
+        throw BackupFormatException(
+          'La categoría "${c.name}" apunta a una macro-categoría inexistente.',
+        );
+      }
+    }
+    for (final s in subcategories) {
+      if (!catById.containsKey(s.categoryId)) {
+        throw BackupFormatException(
+          'La subcategoría "${s.name}" apunta a una categoría inexistente.',
+        );
+      }
+    }
+    for (final c in concepts) {
+      if (!subById.containsKey(c.subcategoryId)) {
+        throw BackupFormatException(
+          'El concepto "${c.name}" apunta a una subcategoría inexistente.',
+        );
+      }
+    }
+
+    MacroCategoryType? macroTypeOfConcept(String conceptId) {
+      final concept = conceptById[conceptId];
+      final sub = concept == null ? null : subById[concept.subcategoryId];
+      final cat = sub == null ? null : catById[sub.categoryId];
+      return cat == null ? null : macroById[cat.macroCategoryId]?.type;
+    }
+
+    void checkMovement({
+      required String label,
+      required TransactionType type,
+      required String accountId,
+      required String? destinationAccountId,
+      required String? conceptId,
+    }) {
+      if (!accountIds.contains(accountId)) {
+        throw BackupFormatException('$label usa una cuenta inexistente.');
+      }
+      if (type == TransactionType.transfer) {
+        if (destinationAccountId == null ||
+            !accountIds.contains(destinationAccountId) ||
+            destinationAccountId == accountId) {
+          throw BackupFormatException(
+            '$label es una transferencia sin cuenta destino válida.',
+          );
+        }
+        if (conceptId != null) {
+          throw BackupFormatException(
+            '$label es una transferencia y no debe tener concepto.',
+          );
+        }
+        return;
+      }
+      if (conceptId == null) {
+        throw BackupFormatException('$label no tiene concepto.');
+      }
+      final macroType = macroTypeOfConcept(conceptId);
+      if (macroType == null) {
+        throw BackupFormatException('$label usa un concepto inexistente.');
+      }
+      final expected = macroType == MacroCategoryType.income
+          ? TransactionType.income
+          : TransactionType.expense;
+      if (type != expected) {
+        throw BackupFormatException(
+          '$label tiene un tipo que no coincide con su macro-categoría.',
+        );
+      }
+      if (destinationAccountId != null) {
+        throw BackupFormatException(
+          '$label no es una transferencia y no debe tener cuenta destino.',
+        );
+      }
+    }
+
+    for (final t in transactions) {
+      checkMovement(
+        label: 'El movimiento "${t.description}" (${t.id})',
+        type: t.type,
+        accountId: t.accountId,
+        destinationAccountId: t.destinationAccountId,
+        conceptId: t.conceptId,
+      );
+    }
+    final ruleById = <String, RecurringRuleModel>{
+      for (final r in recurringRules) r.id: r,
+    };
+    for (final r in recurringRules) {
+      checkMovement(
+        label: 'La recurrencia "${r.description}" (${r.id})',
+        type: r.type,
+        accountId: r.accountId,
+        destinationAccountId: r.destinationAccountId,
+        conceptId: r.conceptId,
+      );
+    }
+    for (final e in recurrenceExceptions) {
+      if (!ruleIds.contains(e.ruleId)) {
+        throw BackupFormatException(
+          'La excepción "${e.id}" apunta a una recurrencia inexistente.',
+        );
+      }
+      final rule = ruleById[e.ruleId]!;
+      final account = e.overrideAccountId ?? rule.accountId;
+      final isTransfer = rule.type == TransactionType.transfer;
+      checkMovement(
+        label: 'La excepción "${e.id}"',
+        type: rule.type,
+        accountId: account,
+        destinationAccountId: isTransfer
+            ? (e.overrideDestinationAccountId ?? rule.destinationAccountId)
+            : null,
+        conceptId: isTransfer ? null : (e.overrideConceptId ?? rule.conceptId),
       );
     }
   }

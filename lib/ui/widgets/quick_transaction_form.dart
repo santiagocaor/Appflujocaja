@@ -251,6 +251,11 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
       if (edit.kind == TransactionEditKind.thisAndFollowing &&
           edit.recurringRule != null) {
         final rule = edit.recurringRule!;
+        // El estado elegido aquí es el estado por defecto de toda la serie
+        // nueva: partir del de la serie, no del de la ocurrencia elegida (si
+        // esa ya estaba Realizada, todas las futuras nacerían Realizadas). El
+        // estado propio de esta ocurrencia lo conserva el provider.
+        _status = rule.defaultStatus;
         _frequency = rule.frequency == RecurrenceFrequency.once
             ? RecurrenceFrequency.monthly
             : rule.frequency;

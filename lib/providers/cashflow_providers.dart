@@ -409,23 +409,23 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
             )
             .isNotEmpty;
 
-    // Preservar excepciones ya adelantadas al pasado (overrideDate < splitPoint).
-    final exceptionsToRemove = snapshotBefore.recurrenceExceptions
-        .where(
-          (e) =>
-              e.ruleId == originalRule.id &&
-              WeekCalculator.compareDates(e.originalDate, splitPoint) >= 0 &&
-              (e.overrideDate == null ||
-                  WeekCalculator.compareDates(e.overrideDate!, splitPoint) >=
-                      0),
-        )
-        .toList();
+    // Estado propio de la ocurrencia editada (p. ej. ya marcada Realizada),
+    // que se conserva en la primera ocurrencia de la serie resultante.
+    final actedStatus = _findException(
+      snapshotBefore.recurrenceExceptions,
+      originalRule.id,
+      normalizedOcc,
+    )?.overrideStatus;
 
-    for (final ex in exceptionsToRemove) {
-      await repo.deleteRecurrenceException(ex.id);
-    }
-
-    final removeIds = <String>{for (final e in exceptionsToRemove) e.id};
+    // Las ocurrencias desde el corte que ya fueron adelantadas antes del corte
+    // se conservan como movimientos únicos; el resto de excepciones se elimina.
+    final detachResult = await _detachOccurrencesFromSplit(
+      rule: originalRule,
+      splitPoint: splitPoint,
+      actedOccurrenceDate: normalizedOcc,
+      exceptions: snapshotBefore.recurrenceExceptions,
+    );
+    final removeIds = detachResult.removedIds;
 
     if (!hasPriorOccurrences) {
       final updated = newRule.copyWith(id: originalRule.id);
@@ -447,6 +447,11 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
       } else {
         ref.invalidateSelf();
       }
+      await _suppressDetachedDuplicates(
+        updated,
+        detachResult.detachedOriginalDates,
+      );
+      await _carryOverFirstOccurrenceStatus(updated, actedStatus);
       return;
     }
 
@@ -477,6 +482,12 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
     } else {
       ref.invalidateSelf();
     }
+
+    await _suppressDetachedDuplicates(
+      newRule,
+      detachResult.detachedOriginalDates,
+    );
+    await _carryOverFirstOccurrenceStatus(newRule, actedStatus);
   }
 
   /// Elimina una recurrencia desde [occurrenceOriginalDate] en adelante ("esta y las siguientes").
@@ -500,36 +511,30 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
             )
             .isNotEmpty;
 
+    // Antes de truncar o eliminar la regla, conservar como movimientos únicos
+    // las ocurrencias desde el corte que fueron adelantadas antes del corte.
+    final snapshotBefore = state.valueOrNull ?? await repo.loadSnapshot();
+    final detachResult = await _detachOccurrencesFromSplit(
+      rule: originalRule,
+      splitPoint: normalizedOcc,
+      actedOccurrenceDate: normalizedOcc,
+      exceptions: snapshotBefore.recurrenceExceptions,
+    );
+    final removeIds = detachResult.removedIds;
+
     if (!hasPriorOccurrences) {
       await deleteEntireRecurringRule(originalRule.id);
       return;
     }
 
-    final snapshotBefore = state.valueOrNull ?? await repo.loadSnapshot();
     final truncated = originalRule.copyWith(
       endDate: previousEnd,
       clearMaxOccurrences: true,
     );
     await repo.saveRecurringRule(truncated);
 
-    final exceptionsToRemove = snapshotBefore.recurrenceExceptions
-        .where(
-          (e) =>
-              e.ruleId == originalRule.id &&
-              WeekCalculator.compareDates(e.originalDate, normalizedOcc) >= 0 &&
-              (e.overrideDate == null ||
-                  WeekCalculator.compareDates(e.overrideDate!, normalizedOcc) >=
-                      0),
-        )
-        .toList();
-
-    for (final ex in exceptionsToRemove) {
-      await repo.deleteRecurrenceException(ex.id);
-    }
-
     final latest = state.valueOrNull;
     if (latest != null) {
-      final removeIds = <String>{for (final e in exceptionsToRemove) e.id};
       state = AsyncData(
         latest.copyWith(
           recurringRules: _upsertById(
@@ -820,6 +825,162 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
   }
 
   // --- Helpers internos ---
+
+  /// Prepara el corte de una serie en [splitPoint] ("esta y las siguientes"):
+  ///
+  /// - Las ocurrencias con fecha original `>= splitPoint` que una excepción
+  ///   `modified` adelantó a una fecha `< splitPoint` se convierten en
+  ///   movimientos únicos, con los mismos valores que muestran hoy. Si no, se
+  ///   perderían al truncar la regla, porque el motor deja de recorrer la serie
+  ///   en su `endDate`.
+  /// - Todas las excepciones de la regla con fecha original `>= splitPoint` se
+  ///   eliminan.
+  ///
+  /// La ocurrencia sobre la que actúa el usuario ([actedOccurrenceDate], por
+  /// fecha original) nunca se conserva: se elimina o la reemplaza la regla nueva.
+  ///
+  /// Devuelve los IDs de las excepciones eliminadas y las fechas originales de
+  /// las ocurrencias convertidas en movimientos únicos.
+  Future<({Set<String> removedIds, List<DateTime> detachedOriginalDates})>
+  _detachOccurrencesFromSplit({
+    required RecurringRuleModel rule,
+    required DateTime splitPoint,
+    required DateTime actedOccurrenceDate,
+    required List<RecurrenceExceptionModel> exceptions,
+  }) async {
+    final repo = ref.read(cashFlowRepositoryProvider);
+    final engine = ref.read(recurrenceEngineProvider);
+
+    final ruleExceptions = exceptions
+        .where((e) => e.ruleId == rule.id)
+        .toList();
+    final fromSplit = ruleExceptions
+        .where(
+          (e) => WeekCalculator.compareDates(e.originalDate, splitPoint) >= 0,
+        )
+        .toList();
+
+    final detached = <TransactionModel>[];
+    for (final ex in fromSplit) {
+      final moved = ex.overrideDate;
+      if (ex.exceptionType != RecurrenceExceptionType.modified ||
+          moved == null ||
+          WeekCalculator.isSameDay(ex.originalDate, actedOccurrenceDate) ||
+          WeekCalculator.compareDates(moved, splitPoint) >= 0) {
+        continue;
+      }
+      final instances = engine.generateInstances(
+        rules: <RecurringRuleModel>[rule],
+        exceptions: ruleExceptions,
+        rangeStart: moved,
+        rangeEnd: moved,
+      );
+      for (final instance in instances) {
+        final original = instance.originalOccurrenceDate;
+        if (original != null &&
+            WeekCalculator.isSameDay(original, ex.originalDate)) {
+          detached.add(
+            instance.copyWith(
+              id: 'tx_${ex.id}',
+              clearRecurringRuleId: true,
+              clearOriginalOccurrenceDate: true,
+            ),
+          );
+        }
+      }
+    }
+
+    // Persistir primero los movimientos únicos y luego borrar las excepciones,
+    // para no perder datos si falla una escritura.
+    for (final tx in detached) {
+      await repo.saveTransaction(tx);
+    }
+    final removeIds = <String>{for (final e in fromSplit) e.id};
+    for (final id in removeIds) {
+      await repo.deleteRecurrenceException(id);
+    }
+
+    final latest = state.valueOrNull;
+    if (latest != null) {
+      var transactions = latest.transactions;
+      for (final tx in detached) {
+        transactions = _upsertById(transactions, tx, (t) => t.id);
+      }
+      state = AsyncData(
+        latest.copyWith(
+          transactions: transactions,
+          recurrenceExceptions: latest.recurrenceExceptions
+              .where((e) => !removeIds.contains(e.id))
+              .toList(),
+        ),
+      );
+    }
+    return (
+      removedIds: removeIds,
+      detachedOriginalDates: <DateTime>[
+        for (final ex in fromSplit)
+          if (detached.any((t) => t.id == 'tx_${ex.id}')) ex.originalDate,
+      ],
+    );
+  }
+
+  /// Si [rule] vuelve a generar una ocurrencia en alguna de las
+  /// [originalDates] ya convertidas en movimientos únicos, la marca como
+  /// eliminada para no duplicar ese movimiento.
+  Future<void> _suppressDetachedDuplicates(
+    RecurringRuleModel rule,
+    List<DateTime> originalDates,
+  ) async {
+    final engine = ref.read(recurrenceEngineProvider);
+    for (final date in originalDates) {
+      final generatesDate = engine
+          .generateInstances(
+            rules: <RecurringRuleModel>[rule],
+            exceptions: const <RecurrenceExceptionModel>[],
+            rangeStart: date,
+            rangeEnd: date,
+          )
+          .any((t) => WeekCalculator.isSameDay(t.date, date));
+      if (!generatesDate) continue;
+      await saveRecurrenceException(
+        RecurrenceExceptionModel(
+          id: _exceptionId(rule.id, date),
+          ruleId: rule.id,
+          originalDate: date,
+          exceptionType: RecurrenceExceptionType.deleted,
+        ),
+      );
+    }
+  }
+
+  /// Conserva en la primera ocurrencia de [rule] el estado propio [status] de
+  /// la ocurrencia editada, si difiere del estado por defecto de la serie.
+  Future<void> _carryOverFirstOccurrenceStatus(
+    RecurringRuleModel rule,
+    TransactionStatus? status,
+  ) async {
+    if (status == null || status == rule.defaultStatus) return;
+    final first = rule.startDate;
+    final generatesFirst = ref
+        .read(recurrenceEngineProvider)
+        .generateInstances(
+          rules: <RecurringRuleModel>[rule],
+          exceptions: const <RecurrenceExceptionModel>[],
+          rangeStart: first,
+          rangeEnd: first,
+        )
+        .isNotEmpty;
+    if (!generatesFirst) return;
+    await saveRecurrenceException(
+      RecurrenceExceptionModel(
+        id: _exceptionId(rule.id, first),
+        ruleId: rule.id,
+        originalDate: first,
+        exceptionType: RecurrenceExceptionType.modified,
+        overrideStatus: status,
+      ),
+    );
+  }
 
   static String _exceptionId(String ruleId, DateTime originalDate) =>
       'exc_${ruleId}_${WeekCalculator.toIsoDate(originalDate)}';

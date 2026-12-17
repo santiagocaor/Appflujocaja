@@ -13,6 +13,7 @@ import '../models/recurrence_exception_model.dart';
 import '../models/recurring_rule_model.dart';
 import '../models/subcategory_model.dart';
 import '../models/transaction_model.dart';
+import '../services/backup_service.dart';
 import '../services/mock_seed_service.dart';
 import 'cash_flow_repository.dart';
 
@@ -37,6 +38,7 @@ class HiveCashFlowRepository implements CashFlowRepository {
     required Box<String> transactionsBox,
     required Box<String> recurringRulesBox,
     required Box<String> recurrenceExceptionsBox,
+    required Box<String> pendingReplaceBox,
   }) : _settingsBox = settingsBox,
        _accountsBox = accountsBox,
        _macroCategoriesBox = macroCategoriesBox,
@@ -45,9 +47,13 @@ class HiveCashFlowRepository implements CashFlowRepository {
        _conceptsBox = conceptsBox,
        _transactionsBox = transactionsBox,
        _recurringRulesBox = recurringRulesBox,
-       _recurrenceExceptionsBox = recurrenceExceptionsBox;
+       _recurrenceExceptionsBox = recurrenceExceptionsBox,
+       _pendingReplaceBox = pendingReplaceBox;
 
   static const String _settingsKey = 'app_settings';
+
+  /// Clave del registro de reemplazo pendiente (ver [replaceAll]).
+  static const String _pendingReplaceKey = 'pending_snapshot';
 
   final Box<String> _settingsBox;
   final Box<String> _accountsBox;
@@ -58,6 +64,10 @@ class HiveCashFlowRepository implements CashFlowRepository {
   final Box<String> _transactionsBox;
   final Box<String> _recurringRulesBox;
   final Box<String> _recurrenceExceptionsBox;
+
+  /// Guarda la instantánea completa mientras [replaceAll] reescribe las cajas,
+  /// para poder terminar el reemplazo si la app se cierra a mitad.
+  final Box<String> _pendingReplaceBox;
 
   static Future<HiveCashFlowRepository> open({
     CashFlowSnapshot Function()? seedDataBuilder,
@@ -82,6 +92,9 @@ class HiveCashFlowRepository implements CashFlowRepository {
     final recurrenceExceptionsBox = await Hive.openBox<String>(
       '${boxPrefix}recurrence_exceptions',
     );
+    final pendingReplaceBox = await Hive.openBox<String>(
+      '${boxPrefix}pending_replace',
+    );
 
     final repo = HiveCashFlowRepository._(
       settingsBox: settingsBox,
@@ -93,7 +106,14 @@ class HiveCashFlowRepository implements CashFlowRepository {
       transactionsBox: transactionsBox,
       recurringRulesBox: recurringRulesBox,
       recurrenceExceptionsBox: recurrenceExceptionsBox,
+      pendingReplaceBox: pendingReplaceBox,
     );
+
+    // Si un reemplazo completo quedó a medias (cierre o fallo durante
+    // replaceAll), terminarlo con la instantánea guardada antes de cualquier
+    // otra comprobación: así nunca se siembran datos de demostración encima
+    // de los datos del usuario.
+    await repo._resumePendingReplace();
 
     const schemaVersionKey = 'schema_version';
     const currentSchemaVersion = '3';
@@ -320,6 +340,7 @@ class HiveCashFlowRepository implements CashFlowRepository {
     await _transactionsBox.close();
     await _recurringRulesBox.close();
     await _recurrenceExceptionsBox.close();
+    await _pendingReplaceBox.close();
   }
 
   Map<String, dynamic> _decodeMap(String raw) {
@@ -517,8 +538,68 @@ class HiveCashFlowRepository implements CashFlowRepository {
     await _recurrenceExceptionsBox.delete(id);
   }
 
+  /// Termina un [replaceAll] interrumpido usando la instantánea guardada.
+  Future<void> _resumePendingReplace() async {
+    final pending = _pendingReplaceBox.get(_pendingReplaceKey);
+    if (pending == null) return;
+    final CashFlowSnapshot snapshot;
+    try {
+      snapshot = _decodePendingSnapshot(pending);
+    } catch (_) {
+      // Registro ilegible: descartarlo y seguir con lo que haya en las cajas.
+      await _pendingReplaceBox.delete(_pendingReplaceKey);
+      return;
+    }
+    await replaceAll(snapshot);
+  }
+
+  /// Decodifica la copia escrita por [replaceAll] tal cual, sin las
+  /// validaciones de importación de respaldos: es el estado que la app ya
+  /// había decidido guardar.
+  CashFlowSnapshot _decodePendingSnapshot(String raw) {
+    final root = _decodeMap(raw);
+    final data = Map<String, dynamic>.from(root['data'] as Map);
+    List<T> list<T>(String key, T Function(Map<String, dynamic>) fromJson) =>
+        List<T>.unmodifiable(
+          (data[key] as List).map(
+            (item) => fromJson(Map<String, dynamic>.from(item as Map)),
+          ),
+        );
+    return CashFlowSnapshot(
+      settings: AppSettingsModel.fromJson(
+        Map<String, dynamic>.from(data['settings'] as Map),
+      ),
+      accounts: list('accounts', AccountModel.fromJson),
+      macroCategories: list('macroCategories', MacroCategoryModel.fromJson),
+      categories: list('categories', CategoryModel.fromJson),
+      subcategories: list('subcategories', SubcategoryModel.fromJson),
+      concepts: list('concepts', ConceptModel.fromJson),
+      transactions: list('transactions', TransactionModel.fromJson),
+      recurringRules: list('recurringRules', RecurringRuleModel.fromJson),
+      recurrenceExceptions: list(
+        'recurrenceExceptions',
+        RecurrenceExceptionModel.fromJson,
+      ),
+    );
+  }
+
+  /// Reemplaza todos los datos por [snapshot].
+  ///
+  /// Hive no ofrece transacciones entre cajas, así que primero se guarda la
+  /// instantánea completa en una caja aparte. Si la app se cierra después de
+  /// vaciar las cajas y antes de terminar, al reabrir [open] repite el
+  /// reemplazo desde esa copia. Al terminar, la copia se borra.
   @override
   Future<void> replaceAll(CashFlowSnapshot snapshot) async {
+    await _pendingReplaceBox.put(
+      _pendingReplaceKey,
+      BackupService.encodeSnapshot(snapshot, pretty: false),
+    );
+    await _writeAll(snapshot);
+    await _pendingReplaceBox.delete(_pendingReplaceKey);
+  }
+
+  Future<void> _writeAll(CashFlowSnapshot snapshot) async {
     await _settingsBox.clear();
     await _accountsBox.clear();
     await _macroCategoriesBox.clear();
