@@ -437,8 +437,11 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
         }
       } else {
         for (final week in monthWeeks) {
+          // Proporcional a los días en semanas recortadas al límite del mes.
+          final weekBudget = concept.weeklyBudgetCentsFor(week) ?? budget;
+          if (weekBudget <= 0) continue;
           final spent = conceptWeekTotals[concept.id]?[week.key] ?? 0;
-          if (spent / budget >= nearLimitThreshold) {
+          if (spent / weekBudget >= nearLimitThreshold) {
             budgetAlerts.add(
               BudgetAlertItem(
                 concept: concept,
@@ -448,7 +451,7 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
                 period: BudgetPeriod.weekly,
                 week: week,
                 spentCents: spent,
-                budgetCents: budget,
+                budgetCents: weekBudget,
               ),
             );
           }

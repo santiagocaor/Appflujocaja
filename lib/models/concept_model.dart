@@ -1,3 +1,5 @@
+import '../core/utils/week_calculator.dart';
+
 enum BudgetPeriod {
   weekly,
   monthly;
@@ -37,6 +39,21 @@ class ConceptModel {
   final BudgetPeriod? budgetPeriod;
   final int sortOrder;
   final bool isArchived;
+
+  /// Presupuesto semanal aplicable a [week], o `null` si el concepto no tiene
+  /// presupuesto semanal.
+  ///
+  /// Las semanas recortadas al límite del mes (ej. `28-31 Dic`, 4 días)
+  /// reciben la parte proporcional a sus días: `presupuesto × días / 7`,
+  /// redondeado al centavo más cercano. Una semana completa recibe el
+  /// presupuesto entero.
+  int? weeklyBudgetCentsFor(WeekRange week) {
+    final budget = budgetCents;
+    if (budget == null || budgetPeriod != BudgetPeriod.weekly) return null;
+    final days = week.dayCount;
+    if (days >= 7) return budget;
+    return (budget * days * 2 + 7) ~/ 14;
+  }
 
   ConceptModel copyWith({
     String? id,
