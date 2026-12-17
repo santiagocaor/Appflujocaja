@@ -6,7 +6,6 @@ import '../models/macro_category_model.dart';
 import '../models/month_plan_model.dart';
 import '../models/recurrence_exception_model.dart';
 import '../models/recurring_rule_model.dart';
-import '../models/subcategory_model.dart';
 import '../models/transaction_model.dart';
 
 /// Instantánea completa e inmutable del estado almacenado en el repositorio.
@@ -16,7 +15,6 @@ class CashFlowSnapshot {
     required this.accounts,
     required this.macroCategories,
     required this.categories,
-    required this.subcategories,
     required this.concepts,
     required this.transactions,
     required this.recurringRules,
@@ -28,7 +26,6 @@ class CashFlowSnapshot {
   final List<AccountModel> accounts;
   final List<MacroCategoryModel> macroCategories;
   final List<CategoryModel> categories;
-  final List<SubcategoryModel> subcategories;
   final List<ConceptModel> concepts;
   final List<TransactionModel> transactions;
   final List<RecurringRuleModel> recurringRules;
@@ -42,7 +39,6 @@ class CashFlowSnapshot {
     List<AccountModel>? accounts,
     List<MacroCategoryModel>? macroCategories,
     List<CategoryModel>? categories,
-    List<SubcategoryModel>? subcategories,
     List<ConceptModel>? concepts,
     List<TransactionModel>? transactions,
     List<RecurringRuleModel>? recurringRules,
@@ -54,7 +50,6 @@ class CashFlowSnapshot {
       accounts: accounts ?? this.accounts,
       macroCategories: macroCategories ?? this.macroCategories,
       categories: categories ?? this.categories,
-      subcategories: subcategories ?? this.subcategories,
       concepts: concepts ?? this.concepts,
       transactions: transactions ?? this.transactions,
       recurringRules: recurringRules ?? this.recurringRules,
@@ -86,10 +81,6 @@ abstract class CashFlowRepository {
   Future<List<CategoryModel>> getCategories();
   Future<void> saveCategory(CategoryModel category);
   Future<void> deleteCategory(String id);
-
-  Future<List<SubcategoryModel>> getSubcategories();
-  Future<void> saveSubcategory(SubcategoryModel subcategory);
-  Future<void> deleteSubcategory(String id);
 
   Future<List<ConceptModel>> getConcepts();
   Future<void> saveConcept(ConceptModel concept);

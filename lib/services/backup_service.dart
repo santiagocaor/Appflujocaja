@@ -1,7 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
-
 import '../models/account_model.dart';
 import '../models/app_settings_model.dart';
 import '../models/category_model.dart';
@@ -10,9 +8,9 @@ import '../models/macro_category_model.dart';
 import '../models/month_plan_model.dart';
 import '../models/recurrence_exception_model.dart';
 import '../models/recurring_rule_model.dart';
-import '../models/subcategory_model.dart';
 import '../models/transaction_model.dart';
 import '../repositories/cash_flow_repository.dart';
+import 'legacy_hierarchy_migration.dart';
 
 /// Excepción controlada para errores de formato o versión al importar un respaldo.
 class BackupFormatException implements Exception {
@@ -40,12 +38,14 @@ class ParsedBackup {
 }
 
 /// Servicio puro de exportación e importación de respaldos completos en JSON
-/// con control de `schemaVersion` y migración automática desde v1 y v2 hacia 4 niveles (v3); v4 agrega los planes mensuales.
+/// con control de `schemaVersion`. v4 agrega los planes mensuales y v5 deja la
+/// jerarquía en 3 niveles; los respaldos v1–v4 se migran al leerlos
+/// (ver [LegacyHierarchyMigration]).
 class BackupService {
   const BackupService._();
 
   static const String appIdentifier = 'app_flujocaja';
-  static const int currentSchemaVersion = 4;
+  static const int currentSchemaVersion = 5;
 
   /// Sugiere un nombre de archivo con fecha local (ej. `flujocaja_respaldo_2026-12-15.json`).
   static String suggestedFileName({DateTime? now}) {
@@ -73,7 +73,6 @@ class BackupService {
             .map((m) => m.toJson())
             .toList(),
         'categories': snapshot.categories.map((c) => c.toJson()).toList(),
-        'subcategories': snapshot.subcategories.map((s) => s.toJson()).toList(),
         'concepts': snapshot.concepts.map((c) => c.toJson()).toList(),
         'transactions': snapshot.transactions.map((t) => t.toJson()).toList(),
         'recurringRules': snapshot.recurringRules
@@ -92,7 +91,8 @@ class BackupService {
     return jsonEncode(payload);
   }
 
-  /// Parsea y valida un respaldo JSON. Soporta `schemaVersion` 1 a 4 (antes de v4 no hay planes mensuales).
+  /// Parsea y valida un respaldo JSON. Soporta `schemaVersion` 1 a 5 (antes de
+  /// v4 no hay planes mensuales).
   static ParsedBackup parseBackupJson(String rawJson) {
     final trimmed = rawJson.trim();
     if (trimmed.isEmpty) {
@@ -156,123 +156,24 @@ class BackupService {
     final data = Map<String, dynamic>.from(rawData);
 
     try {
-      final rawSettings = data['settings'];
-      if (rawSettings is! Map) {
+      if (data['settings'] is! Map) {
         throw const BackupFormatException(
           'Falta la configuración ("settings") en el respaldo.',
         );
       }
-      final settings = AppSettingsModel.fromJson(
-        Map<String, dynamic>.from(rawSettings),
-      );
-
-      final accounts = _parseList(
-        data['accounts'],
-        'accounts',
-        AccountModel.fromJson,
-      );
-      if (accounts.isEmpty) {
+      final snapshot = decodeData(data, schemaVersion: rawVersion);
+      if (snapshot.accounts.isEmpty) {
         throw const BackupFormatException(
           'El respaldo debe incluir al menos una cuenta.',
         );
       }
-
-      final List<MacroCategoryModel> macroCategories;
-      final List<CategoryModel> categories;
-      final List<SubcategoryModel> subcategories;
-      final List<ConceptModel> concepts;
-      var migratedFromLegacy = false;
-
-      if (rawVersion == 1) {
-        migratedFromLegacy = true;
-        final migrated = _migrateV1Hierarchy(data);
-        macroCategories = migrated.macroCategories;
-        categories = migrated.categories;
-        subcategories = migrated.subcategories;
-        concepts = migrated.concepts;
-      } else if (rawVersion == 2) {
-        migratedFromLegacy = true;
-        final migrated = _migrateV2Hierarchy(data);
-        macroCategories = migrated.macroCategories;
-        categories = migrated.categories;
-        subcategories = migrated.subcategories;
-        concepts = migrated.concepts;
-      } else {
-        macroCategories = _parseList(
-          data['macroCategories'],
-          'macroCategories',
-          MacroCategoryModel.fromJson,
-        );
-        categories = _parseList(
-          data['categories'],
-          'categories',
-          CategoryModel.fromJson,
-        );
-        subcategories = _parseList(
-          data['subcategories'],
-          'subcategories',
-          SubcategoryModel.fromJson,
-        );
-        concepts = _parseList(
-          data['concepts'],
-          'concepts',
-          ConceptModel.fromJson,
-        );
-      }
-
-      final transactions = _parseList(
-        data['transactions'],
-        'transactions',
-        TransactionModel.fromJson,
-      );
-      final recurringRules = _parseList(
-        data['recurringRules'],
-        'recurringRules',
-        RecurringRuleModel.fromJson,
-      );
-      final recurrenceExceptions = _parseList(
-        data['recurrenceExceptions'],
-        'recurrenceExceptions',
-        RecurrenceExceptionModel.fromJson,
-      );
-      final monthPlans = _parseList(
-        data['monthPlans'],
-        'monthPlans',
-        MonthPlanModel.fromJson,
-      );
-
-      _validateReferences(
-        accounts: accounts,
-        macroCategories: macroCategories,
-        categories: categories,
-        subcategories: subcategories,
-        concepts: concepts,
-        transactions: transactions,
-        recurringRules: recurringRules,
-        recurrenceExceptions: recurrenceExceptions,
-        monthPlans: monthPlans,
-      );
+      _validateReferences(snapshot);
 
       return ParsedBackup(
         schemaVersion: rawVersion,
         exportedAt: exportedAt,
-        migratedFromLegacySchema: migratedFromLegacy,
-        snapshot: CashFlowSnapshot(
-          settings: settings,
-          accounts: List<AccountModel>.unmodifiable(accounts),
-          macroCategories: List<MacroCategoryModel>.unmodifiable(
-            macroCategories,
-          ),
-          categories: List<CategoryModel>.unmodifiable(categories),
-          subcategories: List<SubcategoryModel>.unmodifiable(subcategories),
-          concepts: List<ConceptModel>.unmodifiable(concepts),
-          transactions: List<TransactionModel>.unmodifiable(transactions),
-          recurringRules: List<RecurringRuleModel>.unmodifiable(recurringRules),
-          recurrenceExceptions: List<RecurrenceExceptionModel>.unmodifiable(
-            recurrenceExceptions,
-          ),
-          monthPlans: List<MonthPlanModel>.unmodifiable(monthPlans),
-        ),
+        migratedFromLegacySchema: rawVersion < hierarchySchemaVersion,
+        snapshot: snapshot,
       );
     } on BackupFormatException {
       rethrow;
@@ -283,21 +184,95 @@ class BackupService {
     }
   }
 
+  /// Primera versión del esquema con la jerarquía actual de 3 niveles.
+  static const int hierarchySchemaVersion = 5;
+
+  /// Decodifica la sección `data` de un respaldo (o de la copia de
+  /// `HiveCashFlowRepository.replaceAll`) escrita con [schemaVersion],
+  /// migrando la jerarquía de esquemas anteriores a 3 niveles. No valida
+  /// referencias: eso lo hace [parseBackupJson].
+  static CashFlowSnapshot decodeData(
+    Map<String, dynamic> data, {
+    required int schemaVersion,
+  }) {
+    final MigratedHierarchy hierarchy;
+    if (schemaVersion < hierarchySchemaVersion) {
+      hierarchy = LegacyHierarchyMigration.migrate(
+        data,
+        isV1: schemaVersion == 1,
+      );
+    } else {
+      hierarchy = MigratedHierarchy(
+        macroCategories: _parseList(
+          data['macroCategories'],
+          'macroCategories',
+          MacroCategoryModel.fromJson,
+        ),
+        categories: _parseList(
+          data['categories'],
+          'categories',
+          CategoryModel.fromJson,
+        ),
+        concepts: _parseList(
+          data['concepts'],
+          'concepts',
+          ConceptModel.fromJson,
+        ),
+      );
+    }
+
+    return CashFlowSnapshot(
+      settings: AppSettingsModel.fromJson(
+        Map<String, dynamic>.from(data['settings'] as Map),
+      ),
+      accounts: List<AccountModel>.unmodifiable(
+        _parseList(data['accounts'], 'accounts', AccountModel.fromJson),
+      ),
+      macroCategories: List<MacroCategoryModel>.unmodifiable(
+        hierarchy.macroCategories,
+      ),
+      categories: List<CategoryModel>.unmodifiable(hierarchy.categories),
+      concepts: List<ConceptModel>.unmodifiable(hierarchy.concepts),
+      transactions: List<TransactionModel>.unmodifiable(
+        _parseList(
+          data['transactions'],
+          'transactions',
+          TransactionModel.fromJson,
+        ),
+      ),
+      recurringRules: List<RecurringRuleModel>.unmodifiable(
+        _parseList(
+          data['recurringRules'],
+          'recurringRules',
+          RecurringRuleModel.fromJson,
+        ),
+      ),
+      recurrenceExceptions: List<RecurrenceExceptionModel>.unmodifiable(
+        _parseList(
+          data['recurrenceExceptions'],
+          'recurrenceExceptions',
+          RecurrenceExceptionModel.fromJson,
+        ),
+      ),
+      monthPlans: List<MonthPlanModel>.unmodifiable(
+        _parseList(data['monthPlans'], 'monthPlans', MonthPlanModel.fromJson),
+      ),
+    );
+  }
+
   /// Valida la integridad referencial del respaldo antes de aceptarlo, para no
   /// importar datos que la app no puede mostrar de forma coherente (por ejemplo,
   /// movimientos que suman en los totales semanales pero no tienen fila en la
   /// matriz porque su concepto no existe).
-  static void _validateReferences({
-    required List<AccountModel> accounts,
-    required List<MacroCategoryModel> macroCategories,
-    required List<CategoryModel> categories,
-    required List<SubcategoryModel> subcategories,
-    required List<ConceptModel> concepts,
-    required List<TransactionModel> transactions,
-    required List<RecurringRuleModel> recurringRules,
-    required List<RecurrenceExceptionModel> recurrenceExceptions,
-    required List<MonthPlanModel> monthPlans,
-  }) {
+  static void _validateReferences(CashFlowSnapshot snapshot) {
+    final accounts = snapshot.accounts;
+    final macroCategories = snapshot.macroCategories;
+    final categories = snapshot.categories;
+    final concepts = snapshot.concepts;
+    final transactions = snapshot.transactions;
+    final recurringRules = snapshot.recurringRules;
+    final recurrenceExceptions = snapshot.recurrenceExceptions;
+    final monthPlans = snapshot.monthPlans;
     Set<String> uniqueIds<T>(
       List<T> items,
       String Function(T) idOf,
@@ -322,10 +297,6 @@ class BackupService {
       for (final c in categories) c.id: c,
     };
     uniqueIds(categories, (c) => c.id, 'categorías');
-    final subById = <String, SubcategoryModel>{
-      for (final s in subcategories) s.id: s,
-    };
-    uniqueIds(subcategories, (s) => s.id, 'subcategorías');
     final conceptById = <String, ConceptModel>{
       for (final c in concepts) c.id: c,
     };
@@ -344,25 +315,17 @@ class BackupService {
         );
       }
     }
-    for (final s in subcategories) {
-      if (!catById.containsKey(s.categoryId)) {
-        throw BackupFormatException(
-          'La subcategoría "${s.name}" apunta a una categoría inexistente.',
-        );
-      }
-    }
     for (final c in concepts) {
-      if (!subById.containsKey(c.subcategoryId)) {
+      if (!catById.containsKey(c.categoryId)) {
         throw BackupFormatException(
-          'El concepto "${c.name}" apunta a una subcategoría inexistente.',
+          'El concepto "${c.name}" apunta a una categoría inexistente.',
         );
       }
     }
 
     MacroCategoryType? macroTypeOfConcept(String conceptId) {
       final concept = conceptById[conceptId];
-      final sub = concept == null ? null : subById[concept.subcategoryId];
-      final cat = sub == null ? null : catById[sub.categoryId];
+      final cat = concept == null ? null : catById[concept.categoryId];
       return cat == null ? null : macroById[cat.macroCategoryId]?.type;
     }
 
@@ -474,166 +437,5 @@ class BackupService {
       }
       return fromJson(Map<String, dynamic>.from(item));
     }).toList();
-  }
-
-  static ({
-    List<MacroCategoryModel> macroCategories,
-    List<CategoryModel> categories,
-    List<SubcategoryModel> subcategories,
-    List<ConceptModel> concepts,
-  })
-  _migrateV1Hierarchy(Map<String, dynamic> data) {
-    const defaultIncomeMacroId = 'macro_migrated_income';
-    const defaultExpenseMacroId = 'macro_migrated_expense';
-
-    final macroCategories = <MacroCategoryModel>[
-      MacroCategoryModel(
-        id: defaultIncomeMacroId,
-        name: 'Ingresos Principales',
-        type: MacroCategoryType.income,
-        colorValue: const Color(0xFF0D8A6A).toARGB32(),
-        iconCodePoint: Icons.trending_up.codePoint,
-        sortOrder: 0,
-      ),
-      MacroCategoryModel(
-        id: defaultExpenseMacroId,
-        name: 'Gastos Generales',
-        type: MacroCategoryType.expense,
-        colorValue: const Color(0xFF3949AB).toARGB32(),
-        iconCodePoint: Icons.receipt_long_outlined.codePoint,
-        sortOrder: 1,
-      ),
-    ];
-
-    final rawLegacyCategories = data['categories'];
-    final categories = <CategoryModel>[];
-    final subcategories = <SubcategoryModel>[];
-    if (rawLegacyCategories != null) {
-      if (rawLegacyCategories is! List) {
-        throw const BackupFormatException(
-          'El campo "categories" debe ser una lista JSON.',
-        );
-      }
-      for (final item in rawLegacyCategories) {
-        if (item is! Map) {
-          throw const BackupFormatException(
-            'Elemento inválido dentro de "categories".',
-          );
-        }
-        final map = Map<String, dynamic>.from(item);
-        final oldId = map['id'] as String;
-        final newCatId = 'cat_$oldId';
-        final isIncome = (map['type'] as String?) == 'income';
-        categories.add(
-          CategoryModel(
-            id: newCatId,
-            macroCategoryId: isIncome
-                ? defaultIncomeMacroId
-                : defaultExpenseMacroId,
-            name: map['name'] as String,
-            iconCodePoint: map['iconCodePoint'] as int?,
-            sortOrder: (map['sortOrder'] as int?) ?? 0,
-            isArchived: (map['isArchived'] as bool?) ?? false,
-          ),
-        );
-        subcategories.add(
-          SubcategoryModel(
-            id: oldId,
-            categoryId: newCatId,
-            name: map['name'] as String,
-            iconCodePoint: map['iconCodePoint'] as int?,
-            sortOrder: (map['sortOrder'] as int?) ?? 0,
-            isArchived: (map['isArchived'] as bool?) ?? false,
-          ),
-        );
-      }
-    }
-
-    final concepts = _parseList(
-      data['subcategories'],
-      'subcategories',
-      ConceptModel.fromJson,
-    );
-
-    return (
-      macroCategories: macroCategories,
-      categories: categories,
-      subcategories: subcategories,
-      concepts: concepts,
-    );
-  }
-
-  static ({
-    List<MacroCategoryModel> macroCategories,
-    List<CategoryModel> categories,
-    List<SubcategoryModel> subcategories,
-    List<ConceptModel> concepts,
-  })
-  _migrateV2Hierarchy(Map<String, dynamic> data) {
-    final macroCategories = _parseList(
-      data['macroCategories'],
-      'macroCategories',
-      MacroCategoryModel.fromJson,
-    );
-
-    final rawSubs = data['subcategories'];
-    final categories = <CategoryModel>[];
-    final subcategories = <SubcategoryModel>[];
-    if (rawSubs != null) {
-      if (rawSubs is! List) {
-        throw const BackupFormatException(
-          'El campo "subcategories" debe ser una lista JSON.',
-        );
-      }
-      for (final item in rawSubs) {
-        if (item is! Map) {
-          throw const BackupFormatException(
-            'Elemento inválido dentro de "subcategories".',
-          );
-        }
-        final map = Map<String, dynamic>.from(item);
-        final subId = map['id'] as String;
-        final macroId = map['macroCategoryId'] as String;
-        final catId = 'cat_$subId';
-        final name = map['name'] as String;
-        final icon = map['iconCodePoint'] as int?;
-        final sort = (map['sortOrder'] as int?) ?? 0;
-        final archived = (map['isArchived'] as bool?) ?? false;
-
-        categories.add(
-          CategoryModel(
-            id: catId,
-            macroCategoryId: macroId,
-            name: name,
-            iconCodePoint: icon,
-            sortOrder: sort,
-            isArchived: archived,
-          ),
-        );
-        subcategories.add(
-          SubcategoryModel(
-            id: subId,
-            categoryId: catId,
-            name: name,
-            iconCodePoint: icon,
-            sortOrder: sort,
-            isArchived: archived,
-          ),
-        );
-      }
-    }
-
-    final concepts = _parseList(
-      data['concepts'],
-      'concepts',
-      ConceptModel.fromJson,
-    );
-
-    return (
-      macroCategories: macroCategories,
-      categories: categories,
-      subcategories: subcategories,
-      concepts: concepts,
-    );
   }
 }

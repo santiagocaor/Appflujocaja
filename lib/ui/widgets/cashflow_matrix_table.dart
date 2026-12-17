@@ -11,7 +11,6 @@ import '../../core/utils/week_calculator.dart';
 import '../../models/category_model.dart';
 import '../../models/concept_model.dart';
 import '../../models/macro_category_model.dart';
-import '../../models/subcategory_model.dart';
 import '../../providers/cashflow_providers.dart';
 import 'cell_detail_modal.dart';
 
@@ -26,7 +25,6 @@ enum _MatrixRowKind {
   sectionExpense,
   macroCategory,
   category,
-  subcategory,
   concept,
   transfers,
 }
@@ -36,22 +34,20 @@ class _MatrixRowSpec {
     required this.kind,
     this.macroCategory,
     this.category,
-    this.subcategory,
     this.concept,
   });
 
   final _MatrixRowKind kind;
   final MacroCategoryModel? macroCategory;
   final CategoryModel? category;
-  final SubcategoryModel? subcategory;
   final ConceptModel? concept;
 }
 
 /// Tabla matriz bidireccional construida sobre `two_dimensional_scrollables`
 /// (`TableView.builder`).
 ///
-/// - Columna fija izquierda (`pinnedColumnCount: 1`): árbol colapsable de 4 niveles
-///   (`Macro-categoría → Categoría → Subcategoría → Concepto`).
+/// - Columna fija izquierda (`pinnedColumnCount: 1`): árbol colapsable de 3 niveles
+///   (`Macro-categoría → Categoría → Concepto`).
 /// - Filas fijas superiores (`pinnedRowCount: 6`): encabezado de semanas y las
 ///   5 filas fijas de resumen (Saldo Inicial, Total Ingresos, Total Gastos,
 ///   Flujo Neto, Saldo Final).
@@ -65,14 +61,6 @@ class CashflowMatrixTable extends ConsumerWidget {
 
   static String _macroNodeKey(String id) => 'macro_$id';
   static String _categoryNodeKey(String id) => 'cat_$id';
-  static String _subcategoryNodeKey(String id) => 'sub_$id';
-
-  static bool _isMirrorSubcategory(CategoryModel cat, List<SubcategoryGroup> subs) {
-    return subs.length == 1 &&
-        subs.first.subcategory.name.trim().toLowerCase() ==
-            cat.name.trim().toLowerCase();
-  }
-
   void _appendHierarchyRows(
     List<_MatrixRowSpec> rows,
     List<MacroCategoryGroup> groups,
@@ -97,32 +85,15 @@ class CashflowMatrixTable extends ConsumerWidget {
             ),
           );
           if (!collapsedNodes.contains(_categoryNodeKey(cat.id))) {
-            final isMirror = _isMirrorSubcategory(cat, catGroup.subcategories);
-            for (final subGroup in catGroup.subcategories) {
-              final sub = subGroup.subcategory;
-              if (!isMirror) {
-                rows.add(
-                  _MatrixRowSpec(
-                    kind: _MatrixRowKind.subcategory,
-                    macroCategory: macro,
-                    category: cat,
-                    subcategory: sub,
-                  ),
-                );
-              }
-              if (!collapsedNodes.contains(_subcategoryNodeKey(sub.id))) {
-                for (final concept in subGroup.concepts) {
-                  rows.add(
-                    _MatrixRowSpec(
-                      kind: _MatrixRowKind.concept,
-                      macroCategory: macro,
-                      category: cat,
-                      subcategory: sub,
-                      concept: concept,
-                    ),
-                  );
-                }
-              }
+            for (final concept in catGroup.concepts) {
+              rows.add(
+                _MatrixRowSpec(
+                  kind: _MatrixRowKind.concept,
+                  macroCategory: macro,
+                  category: cat,
+                  concept: concept,
+                ),
+              );
             }
           }
         }
@@ -234,7 +205,6 @@ class CashflowMatrixTable extends ConsumerWidget {
               _MatrixRowKind.transfers => 38.0,
               _MatrixRowKind.macroCategory => 35.0,
               _MatrixRowKind.category => 34.0,
-              _MatrixRowKind.subcategory => 33.0,
               _MatrixRowKind.concept => 33.0,
             };
 
@@ -302,7 +272,7 @@ class CashflowMatrixTable extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14),
           alignment: Alignment.centerLeft,
           child: const Text(
-            'Macro / Cat / Sub / Concepto',
+            'Macro / Cat / Concepto',
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w700,
@@ -709,106 +679,10 @@ class CashflowMatrixTable extends ConsumerWidget {
       );
     }
 
-    // 6. Nivel 3: Subcategoría
-    if (spec.kind == _MatrixRowKind.subcategory) {
-      final macro = spec.macroCategory!;
-      final sub = spec.subcategory!;
-      final nodeKey = _subcategoryNodeKey(sub.id);
-      final collapsed = collapsedNodes.contains(nodeKey);
-      const bg = Color(0xFFFCFDFE);
-      final subIcon = CategoryIcons.fromCodePoint(
-        sub.iconCodePoint ?? spec.category?.iconCodePoint ?? macro.iconCodePoint,
-      );
-
-      if (isLeft) {
-        return Material(
-          color: bg,
-          child: InkWell(
-            key: ValueKey<String>('row_sub_${sub.id}'),
-            onTap: () =>
-                ref.read(collapsedNodesProvider.notifier).toggle(nodeKey),
-            child: Padding(
-              padding: const EdgeInsets.only(left: 38, right: 8),
-              child: Row(
-                children: <Widget>[
-                  Icon(
-                    collapsed
-                        ? Icons.keyboard_arrow_right_rounded
-                        : Icons.keyboard_arrow_down_rounded,
-                    size: 15,
-                    color: AppTheme.textMuted,
-                  ),
-                  const SizedBox(width: 4),
-                  Icon(
-                    subIcon,
-                    size: 13.5,
-                    color: Color(macro.colorValue).withValues(alpha: 0.78),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      sub.name,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.textSecondary,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      }
-
-      final amount = isTotalCol
-          ? (viewModel.subcategoryMonthTotals[sub.id] ?? 0)
-          : viewModel.totalForSubcategoryWeek(sub.id, week!.key);
-      final mv = modeValues;
-      final modeText = mv == null
-          ? null
-          : _modeText(
-              _modeLookup(
-                mv,
-                mv.subcategoryWeek,
-                mv.subcategoryMonth,
-                sub.id,
-                week,
-              ),
-              isIncome: macro.type == MacroCategoryType.income,
-              isDifference: isDifference,
-            );
-
-      return Container(
-        color: isTotalCol
-            ? AppTheme.surfaceSubtle
-            : (isCurrentWeek
-                  ? AppTheme.brandPrimary.withValues(alpha: 0.025)
-                  : bg),
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        alignment: Alignment.centerRight,
-        child: Text(
-          modeText?.text ?? Money.format(amount, emptyIfZero: true),
-          style: theme.textTheme.bodySmall?.copyWith(
-            fontWeight: FontWeight.w600,
-            color:
-                modeText?.color ??
-                (amount == 0 ? AppTheme.textMuted : AppTheme.textSecondary),
-            fontFeatures: AppTheme.tabularNumbers,
-          ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      );
-    }
-
-    // 7. Nivel 4: Concepto (celdas interactivas)
+    // 6. Nivel 3: Concepto (celdas interactivas)
     if (spec.kind == _MatrixRowKind.concept) {
       final macro = spec.macroCategory!;
       final cat = spec.category;
-      final sub = spec.subcategory!;
       final concept = spec.concept!;
       final mv = modeValues;
       // Los avisos de presupuesto y de proyectados solo aplican a la proyección.
@@ -831,7 +705,7 @@ class CashflowMatrixTable extends ConsumerWidget {
       if (isLeft) {
         return Container(
           color: overMonthlyBudget ? AppTheme.warningSoft : AppTheme.surfaceCard,
-          padding: const EdgeInsets.only(left: 54, right: 8),
+          padding: const EdgeInsets.only(left: 38, right: 8),
           alignment: Alignment.centerLeft,
           child: Row(
             children: <Widget>[
@@ -931,7 +805,6 @@ class CashflowMatrixTable extends ConsumerWidget {
             week: w,
             macroCategory: macro,
             category: cat,
-            subcategory: sub,
             concept: concept,
           ),
           child: Padding(

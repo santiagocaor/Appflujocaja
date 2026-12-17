@@ -123,11 +123,11 @@ void main() {
         'accounts',
         'macro_categories',
         'categories',
-        'subcategories',
         'concepts',
         'transactions',
         'recurring_rules',
         'recurrence_exceptions',
+        'month_plans',
       ]) {
         await Hive.box<String>('$prefix$name').clear();
       }
@@ -303,9 +303,9 @@ void main() {
       );
     });
 
-    test('rechaza un concepto cuya subcategoría no existe', () {
+    test('rechaza un concepto cuya categoría no existe', () {
       final raw = withData(exportedData(), (data) {
-        ((data['concepts'] as List).first as Map)['subcategoryId'] = 'sub_x';
+        ((data['concepts'] as List).first as Map)['categoryId'] = 'cat_x';
       });
       expect(
         () => BackupService.parseBackupJson(raw),

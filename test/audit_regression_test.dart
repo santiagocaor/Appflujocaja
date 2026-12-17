@@ -416,80 +416,8 @@ void main() {
           isFalse,
         );
         expect(
-          saved.subcategories.any((s) => s.id == MockSeedService.subWorkId),
-          isFalse,
-        );
-        expect(
           saved.concepts.any((c) => c.id == MockSeedService.conceptSalaryId),
           isFalse,
-        );
-      },
-    );
-
-    testWidgets(
-      'oculta subcategoría espejo repetida (ej. Gobierno -> Gobierno) en la matriz y en CategoriesScreen',
-      (WidgetTester tester) async {
-        tester.view.physicalSize = const Size(1280, 1280);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
-        });
-
-        final fixedToday = DateTime(2026, 12, 14);
-        final baseSeed = MockSeedService.createSeedData(
-          referenceToday: fixedToday,
-        );
-        // Simulamos la migración v2->v3 donde Categoría y Subcategoría se llaman igual ("Gobierno")
-        final seedWithMirror = baseSeed.copyWith(
-          categories: baseSeed.categories
-              .map(
-                (c) => c.id == MockSeedService.catWorkId
-                    ? c.copyWith(name: 'Gobierno')
-                    : c,
-              )
-              .toList(),
-          subcategories: baseSeed.subcategories
-              .map(
-                (s) => s.id == MockSeedService.subWorkId
-                    ? s.copyWith(name: 'Gobierno')
-                    : s,
-              )
-              .toList(),
-        );
-
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: <Override>[
-              todayProvider.overrideWithValue(fixedToday),
-              cashFlowRepositoryProvider.overrideWithValue(
-                InMemoryCashFlowRepository(initialData: seedWithMirror),
-              ),
-            ],
-            child: const AppFlujocaja(),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        // En la matriz "Gobierno" aparece UNA sola vez y su concepto "Salario" sigue visible
-        expect(find.text('Gobierno'), findsOneWidget);
-        expect(find.text('Salario'), findsOneWidget);
-
-        // En CategoriesScreen -> Ingresos también aparece UNA sola vez y muestra los conceptos directamente
-        await tester.tap(
-          find.byKey(const ValueKey<String>('open_categories_button')),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Ingresos'));
-        await tester.pumpAndSettle();
-
-        expect(find.text('Gobierno'), findsOneWidget);
-        expect(find.text('Salario'), findsOneWidget);
-        expect(
-          find.byKey(
-            const ValueKey<String>('add_concept_${MockSeedService.subWorkId}'),
-          ),
-          findsOneWidget,
         );
       },
     );

@@ -14,13 +14,13 @@ enum BudgetPeriod {
 }
 
 /// Nivel 3 (hoja) de la jerarquía:
-/// Macro-categoría -> Subcategoría -> Concepto.
+/// Macro-categoría -> Categoría -> Concepto.
 ///
 /// Los movimientos (ingresos/gastos) y presupuestos opcionales se asocian a un Concepto.
 class ConceptModel {
   const ConceptModel({
     required this.id,
-    required this.subcategoryId,
+    required this.categoryId,
     required this.name,
     this.budgetCents,
     this.budgetPeriod,
@@ -29,7 +29,7 @@ class ConceptModel {
   });
 
   final String id;
-  final String subcategoryId;
+  final String categoryId;
   final String name;
 
   /// Presupuesto opcional en centavos (positivo).
@@ -57,7 +57,7 @@ class ConceptModel {
 
   ConceptModel copyWith({
     String? id,
-    String? subcategoryId,
+    String? categoryId,
     String? name,
     int? budgetCents,
     bool clearBudget = false,
@@ -67,7 +67,7 @@ class ConceptModel {
   }) {
     return ConceptModel(
       id: id ?? this.id,
-      subcategoryId: subcategoryId ?? this.subcategoryId,
+      categoryId: categoryId ?? this.categoryId,
       name: name ?? this.name,
       budgetCents: clearBudget ? null : (budgetCents ?? this.budgetCents),
       budgetPeriod: clearBudget ? null : (budgetPeriod ?? this.budgetPeriod),
@@ -78,7 +78,7 @@ class ConceptModel {
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'id': id,
-    'subcategoryId': subcategoryId,
+    'categoryId': categoryId,
     'name': name,
     'budgetCents': budgetCents,
     'budgetPeriod': budgetPeriod?.name,
@@ -90,8 +90,7 @@ class ConceptModel {
     final rawPeriod = json['budgetPeriod'] as String?;
     return ConceptModel(
       id: json['id'] as String,
-      subcategoryId:
-          (json['subcategoryId'] ?? json['categoryId']) as String,
+      categoryId: json['categoryId'] as String,
       name: json['name'] as String,
       budgetCents: json['budgetCents'] as int?,
       budgetPeriod: rawPeriod == null ? null : BudgetPeriod.fromJson(rawPeriod),
@@ -105,7 +104,7 @@ class ConceptModel {
     if (identical(this, other)) return true;
     return other is ConceptModel &&
         other.id == id &&
-        other.subcategoryId == subcategoryId &&
+        other.categoryId == categoryId &&
         other.name == name &&
         other.budgetCents == budgetCents &&
         other.budgetPeriod == budgetPeriod &&
@@ -116,7 +115,7 @@ class ConceptModel {
   @override
   int get hashCode => Object.hash(
     id,
-    subcategoryId,
+    categoryId,
     name,
     budgetCents,
     budgetPeriod,

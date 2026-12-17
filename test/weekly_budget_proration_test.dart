@@ -20,7 +20,7 @@ void main() {
 
   const weekly = ConceptModel(
     id: 'c',
-    subcategoryId: 's',
+    categoryId: 's',
     name: 'Mercado',
     budgetCents: 70000, // CA$700 / semana = CA$100 por día
     budgetPeriod: BudgetPeriod.weekly,
@@ -50,7 +50,7 @@ void main() {
     test('redondea al centavo más cercano', () {
       const odd = ConceptModel(
         id: 'c',
-        subcategoryId: 's',
+        categoryId: 's',
         name: 'x',
         budgetCents: 23000, // CA$230
         budgetPeriod: BudgetPeriod.weekly,
@@ -64,12 +64,12 @@ void main() {
     test('sin presupuesto semanal devuelve null', () {
       const monthly = ConceptModel(
         id: 'c',
-        subcategoryId: 's',
+        categoryId: 's',
         name: 'x',
         budgetCents: 70000,
         budgetPeriod: BudgetPeriod.monthly,
       );
-      const none = ConceptModel(id: 'c', subcategoryId: 's', name: 'x');
+      const none = ConceptModel(id: 'c', categoryId: 's', name: 'x');
       expect(monthly.weeklyBudgetCentsFor(lastWeek), isNull);
       expect(none.weeklyBudgetCentsFor(lastWeek), isNull);
     });
@@ -105,7 +105,6 @@ void main() {
         accounts: seed.accounts,
         macroCategories: seed.macroCategories,
         categories: seed.categories,
-        subcategories: seed.subcategories,
         concepts: <ConceptModel>[
           for (final c in seed.concepts) c.id == concept.id ? concept : c,
         ],

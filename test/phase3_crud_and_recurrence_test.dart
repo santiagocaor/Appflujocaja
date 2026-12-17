@@ -104,36 +104,9 @@ void main() {
         );
         expect(createdCat.macroCategoryId, createdMacro.id);
 
-        // 3. Crear Subcategoría "Fondos" dentro de "Inversiones"
-        final addSubBtn = find.byKey(
-          ValueKey<String>('add_sub_${createdCat.id}'),
-        );
-        await tester.scrollUntilVisible(
-          addSubBtn,
-          300,
-          scrollable: listScrollable,
-        );
-        await tester.tap(addSubBtn);
-        await tester.pumpAndSettle();
-
-        await tester.enterText(
-          find.byKey(const ValueKey<String>('sub_dialog_name')),
-          'Fondos',
-        );
-        await tester.tap(
-          find.byKey(const ValueKey<String>('sub_dialog_confirm')),
-        );
-        await tester.pumpAndSettle();
-
-        final snapAfterSub = await repo.loadSnapshot();
-        final createdSub = snapAfterSub.subcategories.firstWhere(
-          (s) => s.name == 'Fondos',
-        );
-        expect(createdSub.categoryId, createdCat.id);
-
-        // 4. Crear Concepto "CDT Mensual" con presupuesto mensual de CA$300
+        // 3. Crear Concepto "CDT Mensual" con presupuesto mensual de CA$300
         final addConceptBtn = find.byKey(
-          ValueKey<String>('add_concept_${createdSub.id}'),
+          ValueKey<String>('add_concept_${createdCat.id}'),
         );
         await tester.scrollUntilVisible(
           addConceptBtn,
@@ -162,7 +135,7 @@ void main() {
         final createdConcept = snapAfterConcept.concepts.firstWhere(
           (c) => c.name == 'CDT Mensual',
         );
-        expect(createdConcept.subcategoryId, createdSub.id);
+        expect(createdConcept.categoryId, createdCat.id);
         expect(createdConcept.budgetCents, Money.fromDollars(300));
         expect(createdConcept.budgetPeriod, BudgetPeriod.monthly);
 

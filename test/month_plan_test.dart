@@ -63,7 +63,6 @@ void main() {
       accounts: seed.accounts,
       macroCategories: seed.macroCategories,
       categories: seed.categories,
-      subcategories: seed.subcategories,
       concepts: seed.concepts,
       transactions: <TransactionModel>[
         tx(
@@ -282,7 +281,7 @@ void main() {
         buildData().copyWith(monthPlans: <MonthPlanModel>[plan]),
       );
       final parsed = BackupService.parseBackupJson(json);
-      expect(parsed.schemaVersion, 4);
+      expect(parsed.schemaVersion, BackupService.currentSchemaVersion);
       final restored = parsed.snapshot.monthPlans.single;
       expect(restored.id, plan.id);
       expect(restored.capturedOn, plan.capturedOn);
@@ -324,7 +323,7 @@ void main() {
       if (tempDir.existsSync()) await tempDir.delete(recursive: true);
     });
 
-    test('guarda planes, los reemplaza por mes y migra v3 a v4', () async {
+    test('guarda planes, los reemplaza por mes y los conserva al migrar una base v3', () async {
       const prefix = 'plan_test_';
       var repo = await HiveCashFlowRepository.open(
         boxPrefix: prefix,
@@ -353,7 +352,7 @@ void main() {
       expect((await repo.loadSnapshot()).monthPlans, hasLength(1));
       await repo.close();
       final reopened = await Hive.openBox<String>('${prefix}settings');
-      expect(reopened.get('schema_version'), '4');
+      expect(reopened.get('schema_version'), '5');
     });
   });
 
