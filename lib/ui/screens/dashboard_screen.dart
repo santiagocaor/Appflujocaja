@@ -620,53 +620,78 @@ class _OverdueProjectedCard extends StatelessWidget {
       TransactionType.transfer => AppTheme.transfer,
     };
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                tx.description,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                '${WeekCalculator.formatShortDate(tx.date)} '
-                '(hace ${item.daysOverdue} día${item.daysOverdue == 1 ? '' : 's'}) · '
-                '${item.hierarchyLabel} · ${item.accountLabel}',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: AppTheme.textSecondary,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 10),
         Text(
-          Money.format(tx.amountCents),
+          tx.description,
           style: theme.textTheme.bodyMedium?.copyWith(
-            fontWeight: FontWeight.w800,
-            color: amountColor,
-            fontFeatures: AppTheme.tabularNumbers,
+            fontWeight: FontWeight.w700,
           ),
         ),
-        const SizedBox(width: 12),
-        FilledButton.icon(
-          key: ValueKey<String>('confirm_overdue_${tx.id}'),
-          onPressed: () => onConfirm(tx),
-          icon: const Icon(Icons.check_rounded, size: 16),
-          label: const Text('Confirmar'),
-          style: FilledButton.styleFrom(
-            backgroundColor: AppTheme.income,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            visualDensity: VisualDensity.compact,
+        const SizedBox(height: 2),
+        Text(
+          '${WeekCalculator.formatShortDate(tx.date)} '
+          '(hace ${item.daysOverdue} día${item.daysOverdue == 1 ? '' : 's'}) · '
+          '${item.hierarchyLabel} · ${item.accountLabel}',
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: AppTheme.textSecondary,
           ),
         ),
       ],
+    );
+    final amount = Text(
+      Money.format(tx.amountCents),
+      style: theme.textTheme.bodyMedium?.copyWith(
+        fontWeight: FontWeight.w800,
+        color: amountColor,
+        fontFeatures: AppTheme.tabularNumbers,
+      ),
+    );
+    final confirmButton = FilledButton.icon(
+      key: ValueKey<String>('confirm_overdue_${tx.id}'),
+      onPressed: () => onConfirm(tx),
+      icon: const Icon(Icons.check_rounded, size: 16),
+      label: const Text('Confirmar'),
+      style: FilledButton.styleFrom(
+        backgroundColor: AppTheme.income,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        visualDensity: VisualDensity.compact,
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // En pantallas angostas (móvil) el botón baja a su propia línea para
+        // que la descripción y montos largos no desborden la fila.
+        if (constraints.maxWidth < 420) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Expanded(child: details),
+                  const SizedBox(width: 10),
+                  amount,
+                ],
+              ),
+              const SizedBox(height: 8),
+              Align(alignment: Alignment.centerRight, child: confirmButton),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: <Widget>[
+            Expanded(child: details),
+            const SizedBox(width: 10),
+            amount,
+            const SizedBox(width: 12),
+            confirmButton,
+          ],
+        );
+      },
     );
   }
 }
