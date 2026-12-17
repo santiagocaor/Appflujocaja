@@ -25,6 +25,7 @@ Aplicación multiplataforma en **Flutter** (*mobile-first*, con soporte para Web
 - **Migración automática de esquemas:** Hive y `BackupService` (`schemaVersion: 3`) migran automáticamente respaldos y bases previas de 2 niveles (v1) y 3 niveles (v2) a 4 niveles (v3) preservando IDs y movimientos.
 - **Reemplazo completo seguro en Hive:** `HiveCashFlowRepository.replaceAll` (importar respaldo, limpiar movimientos, datos de demostración) guarda primero la instantánea completa en la caja `pending_replace`; si la app se cierra a mitad, `open()` termina el reemplazo desde esa copia antes de cualquier otra comprobación, en lugar de sembrar datos de demostración sobre los del usuario.
 - **Validación de respaldos:** `BackupService.parseBackupJson` rechaza respaldos con IDs duplicados, referencias rotas (cuentas, jerarquía, conceptos, recurrencias de las excepciones) o movimientos cuyo tipo no coincide con su Macro-categoría.
+- **Versión de Flutter fija:** CI (`ci.yml`) y el despliegue (`deploy_web.yml`) usan **Flutter 3.32.8** (Dart 3.8.1), la misma versión con la que se genera `pubspec.lock` en local; con ella `flutter analyze` no da avisos. Subir de versión es una decisión explícita: actualizar ambos workflows y `pubspec.lock` a la vez. Pasar a Flutter ≥3.47 exige migrar `package:flutter/material.dart` a `material_ui` / `cupertino_ui` y `DropdownButtonFormField.value` a `initialValue`.
 - **Seguimiento:** Este archivo (`CLAUDE.md`) mantiene el plan y estado de las fases.
 
 ---

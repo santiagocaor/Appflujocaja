@@ -18,19 +18,21 @@ jobs:
       - name: Checkout del repositorio
         uses: actions/checkout@v4
 
+      # Versión fija: la misma con la que se genera pubspec.lock en local.
+      # Actualizarla a propósito (aquí, en ci.yml y en deploy_web.yml),
+      # no cada vez que sale un Flutter estable nuevo.
       - name: Configurar Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: 3.32.8
           cache: true
 
       - name: Instalar dependencias
         run: flutter pub get
 
-      # Los avisos informativos (deprecaciones) no bloquean; errores y
-      # advertencias sí.
       - name: Analizar código
-        run: flutter analyze --no-fatal-infos
+        run: flutter analyze
 
       - name: Ejecutar pruebas
         run: flutter test
