@@ -95,6 +95,27 @@ Future<bool?> showQuickTransactionForm({
   );
 }
 
+/// Día del mes de una regla mensual que empieza en [startDate].
+///
+/// Al editar "esta y las siguientes" de una serie mensual ([previousRule]),
+/// conserva su día objetivo si [startDate] es la ocurrencia recortada al fin
+/// de mes de ese día. Ej.: una serie del día 31 genera el 28 Feb; editarla
+/// desde ahí debe seguir en el 31 (o el último día de cada mes) y no quedar
+/// fijada en el 28 para siempre. Si el usuario elige otro día, se usa ese.
+int monthlyDayOfMonthForRule({
+  required DateTime startDate,
+  RecurringRuleModel? previousRule,
+}) {
+  if (previousRule == null ||
+      previousRule.frequency != RecurrenceFrequency.monthly) {
+    return startDate.day;
+  }
+  final targetDay = previousRule.dayOfMonth ?? previousRule.startDate.day;
+  final lastDay = WeekCalculator.daysInMonth(startDate.year, startDate.month);
+  final clampedTarget = targetDay > lastDay ? lastDay : targetDay;
+  return clampedTarget == startDate.day ? targetDay : startDate.day;
+}
+
 class QuickTransactionForm extends ConsumerStatefulWidget {
   const QuickTransactionForm({
     super.key,
@@ -698,7 +719,10 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
     int? dayOfMonth;
     int? secondDayOfMonth;
     if (_frequency == RecurrenceFrequency.monthly) {
-      dayOfMonth = _selectedDate.day;
+      dayOfMonth = monthlyDayOfMonthForRule(
+        startDate: _selectedDate,
+        previousRule: _isThisAndFollowingEdit ? _edit!.recurringRule : null,
+      );
     } else if (_frequency == RecurrenceFrequency.semiMonthly) {
       final d1 = int.tryParse(_semiMonthlyDay1Controller.text.trim());
       final d2 = int.tryParse(_semiMonthlyDay2Controller.text.trim());
