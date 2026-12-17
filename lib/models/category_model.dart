@@ -1,5 +1,5 @@
 /// Nivel 2 de la jerarquía (bajo Macro-categoría):
-/// Macro-categoría -> Categoría -> Subcategoría -> Concepto.
+/// Macro-categoría -> Categoría -> Concepto.
 class CategoryModel {
   const CategoryModel({
     required this.id,

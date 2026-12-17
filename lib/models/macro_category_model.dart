@@ -12,7 +12,7 @@ enum MacroCategoryType {
 }
 
 /// Nivel 1 de la jerarquía (bajo Ingresos o Gastos):
-/// Macro-categoría -> Subcategoría -> Concepto.
+/// Macro-categoría -> Categoría -> Concepto.
 class MacroCategoryModel {
   const MacroCategoryModel({
     required this.id,

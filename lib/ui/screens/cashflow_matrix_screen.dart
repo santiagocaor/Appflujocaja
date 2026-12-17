@@ -300,7 +300,7 @@ class _MonthSelectorHeader extends ConsumerWidget {
       ...viewModel.incomeGroups,
       ...viewModel.expenseGroups,
     ];
-    if (allGroups.isEmpty) return 4;
+    if (allGroups.isEmpty) return 3;
 
     final allMacros = <String>{
       for (final m in allGroups) 'macro_${m.macroCategory.id}',
@@ -309,23 +309,15 @@ class _MonthSelectorHeader extends ConsumerWidget {
       for (final m in allGroups)
         for (final c in m.categories) 'cat_${c.category.id}',
     };
-    final allSubs = <String>{
-      for (final m in allGroups)
-        for (final c in m.categories)
-          for (final s in c.subcategories) 'sub_${s.subcategory.id}',
-    };
 
     bool matchesSet(Set<String> target) =>
         collapsedNodes.length == target.length &&
         collapsedNodes.containsAll(target);
 
-    final level1Set = <String>{...allMacros, ...allCats, ...allSubs};
-    final level2Set = <String>{...allCats, ...allSubs};
-    final level3Set = allSubs;
+    final level1Set = <String>{...allMacros, ...allCats};
 
-    if (collapsedNodes.isEmpty) return 4;
-    if (allSubs.isNotEmpty && matchesSet(level3Set)) return 3;
-    if (allCats.isNotEmpty && matchesSet(level2Set)) return 2;
+    if (collapsedNodes.isEmpty) return 3;
+    if (allCats.isNotEmpty && matchesSet(allCats)) return 2;
     if (allMacros.isNotEmpty && matchesSet(level1Set)) return 1;
     return null;
   }
@@ -479,11 +471,6 @@ class _GroupingLevelBar extends StatelessWidget {
         ),
         (
           level: 3,
-          label: 'Sub.',
-          tooltip: 'Mostrar hasta Subcategoría (Nivel 3)',
-        ),
-        (
-          level: 4,
           label: 'Todo',
           tooltip: 'Expandir todos los niveles (hasta Conceptos)',
         ),

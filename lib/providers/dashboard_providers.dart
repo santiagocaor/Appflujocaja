@@ -7,7 +7,6 @@ import '../models/category_model.dart';
 import '../models/concept_model.dart';
 import '../models/macro_category_model.dart';
 import '../models/month_plan_model.dart';
-import '../models/subcategory_model.dart';
 import '../models/transaction_model.dart';
 import '../services/balance_calculator.dart';
 import 'cashflow_providers.dart';
@@ -57,7 +56,6 @@ class MacroExpenseSlice {
 class BudgetAlertItem {
   const BudgetAlertItem({
     required this.concept,
-    required this.subcategory,
     required this.category,
     required this.macroCategory,
     required this.period,
@@ -67,7 +65,6 @@ class BudgetAlertItem {
   });
 
   final ConceptModel concept;
-  final SubcategoryModel subcategory;
   final CategoryModel category;
   final MacroCategoryModel macroCategory;
   final BudgetPeriod period;
@@ -88,7 +85,6 @@ class OverdueProjectedItem {
     required this.daysOverdue,
     required this.accountLabel,
     this.conceptName,
-    this.subcategoryName,
     this.categoryName,
     this.macroCategoryName,
   });
@@ -97,7 +93,6 @@ class OverdueProjectedItem {
   final int daysOverdue;
   final String accountLabel;
   final String? conceptName;
-  final String? subcategoryName;
   final String? categoryName;
   final String? macroCategoryName;
 
@@ -108,11 +103,6 @@ class OverdueProjectedItem {
     final parts = <String>[
       if (macroCategoryName != null) macroCategoryName!,
       if (categoryName != null) categoryName!,
-      if (subcategoryName != null &&
-          (categoryName == null ||
-              subcategoryName!.trim().toLowerCase() !=
-                  categoryName!.trim().toLowerCase()))
-        subcategoryName!,
       if (conceptName != null) conceptName!,
     ];
     return parts.isEmpty ? 'Movimiento' : parts.join(' › ');
@@ -335,9 +325,6 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
     final catById = <String, CategoryModel>{
       for (final c in snapshot.categories) c.id: c,
     };
-    final subById = <String, SubcategoryModel>{
-      for (final s in snapshot.subcategories) s.id: s,
-    };
     final conceptById = <String, ConceptModel>{
       for (final c in snapshot.concepts) c.id: c,
     };
@@ -367,8 +354,7 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
           (conceptMonthTotals[conceptId] ?? 0) + tx.amountCents;
 
       final concept = conceptById[conceptId];
-      final sub = concept == null ? null : subById[concept.subcategoryId];
-      final cat = sub == null ? null : catById[sub.categoryId];
+      final cat = concept == null ? null : catById[concept.categoryId];
       final macroId = cat?.macroCategoryId;
       if (macroId != null && macroById.containsKey(macroId)) {
         expenseByMacro[macroId] =
@@ -408,14 +394,11 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
       final period = concept.budgetPeriod;
       if (budget == null || budget <= 0 || period == null) continue;
 
-      final sub = subById[concept.subcategoryId];
-      final cat = sub == null ? null : catById[sub.categoryId];
+      final cat = catById[concept.categoryId];
       final macro = cat == null ? null : macroById[cat.macroCategoryId];
-      if (sub == null ||
-          cat == null ||
+      if (cat == null ||
           macro == null ||
           macro.type != MacroCategoryType.expense ||
-          sub.isArchived ||
           cat.isArchived ||
           macro.isArchived) {
         continue;
@@ -427,7 +410,6 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
           budgetAlerts.add(
             BudgetAlertItem(
               concept: concept,
-              subcategory: sub,
               category: cat,
               macroCategory: macro,
               period: BudgetPeriod.monthly,
@@ -446,7 +428,6 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
             budgetAlerts.add(
               BudgetAlertItem(
                 concept: concept,
-                subcategory: sub,
                 category: cat,
                 macroCategory: macro,
                 period: BudgetPeriod.weekly,
@@ -483,8 +464,7 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
           : sourceName;
 
       final concept = tx.conceptId == null ? null : conceptById[tx.conceptId!];
-      final sub = concept == null ? null : subById[concept.subcategoryId];
-      final cat = sub == null ? null : catById[sub.categoryId];
+      final cat = concept == null ? null : catById[concept.categoryId];
       final macro = cat == null ? null : macroById[cat.macroCategoryId];
 
       overdueProjected.add(
@@ -493,7 +473,6 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
           daysOverdue: days,
           accountLabel: accountLabel,
           conceptName: concept?.name,
-          subcategoryName: sub?.name,
           categoryName: cat?.name,
           macroCategoryName: macro?.name,
         ),
@@ -637,20 +616,18 @@ final planVsActualProvider = Provider<AsyncValue<PlanVsActualViewModel>>((
         macroRows.add(row);
       }
       for (final cat in group.categories) {
-        for (final sub in cat.subcategories) {
-          for (final concept in sub.concepts) {
-            final deviation = ConceptDeviation(
-              concept: concept,
-              macroCategory: macro,
-              planToDateCents: sumStarted(
-                vm.planValues.conceptWeek[concept.id],
-              ),
-              actualToDateCents: sumStarted(
-                vm.actualValues.conceptWeek[concept.id],
-              ),
-            );
-            if (deviation.differenceCents != 0) deviations.add(deviation);
-          }
+        for (final concept in cat.concepts) {
+          final deviation = ConceptDeviation(
+            concept: concept,
+            macroCategory: macro,
+            planToDateCents: sumStarted(
+              vm.planValues.conceptWeek[concept.id],
+            ),
+            actualToDateCents: sumStarted(
+              vm.actualValues.conceptWeek[concept.id],
+            ),
+          );
+          if (deviation.differenceCents != 0) deviations.add(deviation);
         }
       }
     }

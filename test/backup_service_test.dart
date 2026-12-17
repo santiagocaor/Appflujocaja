@@ -9,7 +9,6 @@ import 'package:app_flujocaja/models/concept_model.dart';
 import 'package:app_flujocaja/models/macro_category_model.dart';
 import 'package:app_flujocaja/models/recurrence_exception_model.dart';
 import 'package:app_flujocaja/models/recurring_rule_model.dart';
-import 'package:app_flujocaja/models/subcategory_model.dart';
 import 'package:app_flujocaja/models/transaction_model.dart';
 import 'package:app_flujocaja/providers/cashflow_providers.dart';
 import 'package:app_flujocaja/repositories/cash_flow_repository.dart';
@@ -47,7 +46,6 @@ void main() {
         expect(parsed.snapshot.accounts, seed.accounts);
         expect(parsed.snapshot.macroCategories, seed.macroCategories);
         expect(parsed.snapshot.categories, seed.categories);
-        expect(parsed.snapshot.subcategories, seed.subcategories);
         expect(parsed.snapshot.concepts, seed.concepts);
         expect(parsed.snapshot.transactions, seed.transactions);
         expect(parsed.snapshot.recurringRules, seed.recurringRules);
@@ -56,7 +54,7 @@ void main() {
     );
 
     test(
-      'importa respaldo v1 (esquema de 2 niveles) y migra automáticamente a 4 niveles',
+      'importa respaldo v1 (esquema de 2 niveles) y migra automáticamente a 3 niveles',
       () {
         final v1Json = jsonEncode(<String, dynamic>{
           'app': BackupService.appIdentifier,
@@ -120,19 +118,15 @@ void main() {
         expect(parsed.migratedFromLegacySchema, isTrue);
         expect(parsed.snapshot.macroCategories.length, 2);
         expect(parsed.snapshot.categories.single.name, 'Vivienda');
-        expect(parsed.snapshot.subcategories.single.id, 'cat_housing');
-        expect(
-          parsed.snapshot.subcategories.single.categoryId,
-          parsed.snapshot.categories.single.id,
-        );
+        expect(parsed.snapshot.categories.single.id, 'cat_cat_housing');
         expect(parsed.snapshot.concepts.single.id, 'sub_rent');
-        expect(parsed.snapshot.concepts.single.subcategoryId, 'cat_housing');
+        expect(parsed.snapshot.concepts.single.categoryId, 'cat_cat_housing');
         expect(parsed.snapshot.transactions.single.conceptId, 'sub_rent');
       },
     );
 
     test(
-      'importa respaldo v2 (esquema de 3 niveles) y migra automáticamente a 4 niveles',
+      'importa respaldo v2 (esquema de 3 niveles) y migra automáticamente a 3 niveles',
       () {
         final v2Json = jsonEncode(<String, dynamic>{
           'app': BackupService.appIdentifier,
@@ -207,12 +201,9 @@ void main() {
         expect(parsed.snapshot.macroCategories.single.id, 'macro_fixed');
         expect(parsed.snapshot.categories.single.macroCategoryId, 'macro_fixed');
         expect(parsed.snapshot.categories.single.name, 'Vivienda');
-        expect(parsed.snapshot.subcategories.single.id, 'sub_housing');
-        expect(
-          parsed.snapshot.subcategories.single.categoryId,
-          parsed.snapshot.categories.single.id,
-        );
+        expect(parsed.snapshot.categories.single.id, 'cat_sub_housing');
         expect(parsed.snapshot.concepts.single.id, 'concept_rent');
+        expect(parsed.snapshot.concepts.single.categoryId, 'cat_sub_housing');
         expect(parsed.snapshot.transactions.single.conceptId, 'concept_rent');
       },
     );
@@ -342,17 +333,10 @@ void main() {
               name: 'Categoría Importada',
             ),
           ],
-          subcategories: const <SubcategoryModel>[
-            SubcategoryModel(
-              id: 'sub_imp_1',
-              categoryId: 'cat_imp_1',
-              name: 'Sub Importada',
-            ),
-          ],
           concepts: const <ConceptModel>[
             ConceptModel(
               id: 'concept_imp_1',
-              subcategoryId: 'sub_imp_1',
+              categoryId: 'cat_imp_1',
               name: 'Concepto Importado',
             ),
           ],
@@ -404,7 +388,7 @@ void main() {
 
         // Verificar diálogo de confirmación previa con aviso y resumen
         expect(find.text('Confirmar importación de respaldo'), findsOneWidget);
-        expect(find.text('v4'), findsOneWidget);
+        expect(find.text('v5'), findsOneWidget);
         expect(
           find.textContaining('reemplazará todos los datos actuales'),
           findsOneWidget,

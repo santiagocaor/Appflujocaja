@@ -211,7 +211,6 @@ void main() {
       expect(saved.recurrenceExceptions, isEmpty);
       expect(saved.macroCategories, isNotEmpty);
       expect(saved.categories, isNotEmpty);
-      expect(saved.subcategories, isNotEmpty);
       expect(saved.concepts, isNotEmpty);
       expect(
         saved.accounts.every((a) => a.initialBalanceCents == 0),

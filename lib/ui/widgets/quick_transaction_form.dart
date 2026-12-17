@@ -13,7 +13,6 @@ import '../../models/concept_model.dart';
 import '../../models/macro_category_model.dart';
 import '../../models/recurrence_exception_model.dart';
 import '../../models/recurring_rule_model.dart';
-import '../../models/subcategory_model.dart';
 import '../../models/transaction_model.dart';
 import '../../providers/cashflow_providers.dart';
 import '../../services/recurrence_engine.dart';
@@ -43,7 +42,6 @@ class TransactionEditRequest {
 
 typedef _ConceptOption = ({
   ConceptModel concept,
-  SubcategoryModel subcategory,
   CategoryModel category,
   MacroCategoryModel macroCategory,
 });
@@ -179,34 +177,28 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
     _conceptOptions = <_ConceptOption>[
       for (final macroGroup in widget.viewModel.incomeGroups)
         for (final catGroup in macroGroup.categories)
-          for (final subGroup in catGroup.subcategories)
-            for (final concept in subGroup.concepts)
-              if ((!macroGroup.macroCategory.isArchived &&
-                      !catGroup.category.isArchived &&
-                      !subGroup.subcategory.isArchived &&
-                      !concept.isArchived) ||
-                  concept.id == editingConceptId)
-                (
-                  concept: concept,
-                  subcategory: subGroup.subcategory,
-                  category: catGroup.category,
-                  macroCategory: macroGroup.macroCategory,
-                ),
+          for (final concept in catGroup.concepts)
+            if ((!macroGroup.macroCategory.isArchived &&
+                    !catGroup.category.isArchived &&
+                    !concept.isArchived) ||
+                concept.id == editingConceptId)
+              (
+                concept: concept,
+                category: catGroup.category,
+                macroCategory: macroGroup.macroCategory,
+              ),
       for (final macroGroup in widget.viewModel.expenseGroups)
         for (final catGroup in macroGroup.categories)
-          for (final subGroup in catGroup.subcategories)
-            for (final concept in subGroup.concepts)
-              if ((!macroGroup.macroCategory.isArchived &&
-                      !catGroup.category.isArchived &&
-                      !subGroup.subcategory.isArchived &&
-                      !concept.isArchived) ||
-                  concept.id == editingConceptId)
-                (
-                  concept: concept,
-                  subcategory: subGroup.subcategory,
-                  category: catGroup.category,
-                  macroCategory: macroGroup.macroCategory,
-                ),
+          for (final concept in catGroup.concepts)
+            if ((!macroGroup.macroCategory.isArchived &&
+                    !catGroup.category.isArchived &&
+                    !concept.isArchived) ||
+                concept.id == editingConceptId)
+              (
+                concept: concept,
+                category: catGroup.category,
+                macroCategory: macroGroup.macroCategory,
+              ),
     ];
 
     final startDate = widget.viewModel.settings.startDate;
@@ -1091,7 +1083,7 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
                   ],
                   const SizedBox(height: 14),
 
-                  // Concepto (Macro-categoría -> Categoría -> Subcategoría -> Concepto)
+                  // Concepto (Macro-categoría -> Categoría -> Concepto)
                   if (_mode == _FormMode.conceptMovement) ...<Widget>[
                     DropdownButtonFormField<String>(
                       isExpanded: true,
@@ -1113,8 +1105,7 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
                                 children: <Widget>[
                                   Icon(
                                     CategoryIcons.fromCodePoint(
-                                      opt.subcategory.iconCodePoint ??
-                                          opt.category.iconCodePoint ??
+                                      opt.category.iconCodePoint ??
                                           opt.macroCategory.iconCodePoint,
                                     ),
                                     size: 16,
@@ -1123,12 +1114,7 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
-                                      opt.category.name.trim().toLowerCase() ==
-                                              opt.subcategory.name
-                                                  .trim()
-                                                  .toLowerCase()
-                                          ? '${opt.concept.name} (${opt.category.name})'
-                                          : '${opt.concept.name} (${opt.category.name} › ${opt.subcategory.name})',
+                                      '${opt.concept.name} (${opt.category.name})',
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
@@ -1166,17 +1152,9 @@ class _QuickTransactionFormState extends ConsumerState<QuickTransactionForm> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Text(
-                            conceptOption.category.name.trim().toLowerCase() ==
-                                    conceptOption.subcategory.name
-                                        .trim()
-                                        .toLowerCase()
-                                ? '${conceptOption.macroCategory.type.labelEs} · '
-                                      '${conceptOption.macroCategory.name} › '
-                                      '${conceptOption.category.name}'
-                                : '${conceptOption.macroCategory.type.labelEs} · '
-                                      '${conceptOption.macroCategory.name} › '
-                                      '${conceptOption.category.name} › '
-                                      '${conceptOption.subcategory.name}',
+                            '${conceptOption.macroCategory.type.labelEs} · '
+                            '${conceptOption.macroCategory.name} › '
+                            '${conceptOption.category.name}',
                             style: theme.textTheme.labelSmall?.copyWith(
                               color:
                                   conceptOption.macroCategory.type ==

@@ -8,7 +8,6 @@ import '../../core/utils/week_calculator.dart';
 import '../../models/category_model.dart';
 import '../../models/concept_model.dart';
 import '../../models/macro_category_model.dart';
-import '../../models/subcategory_model.dart';
 import '../../models/transaction_model.dart';
 import '../../providers/cashflow_providers.dart';
 import 'quick_transaction_form.dart';
@@ -24,7 +23,6 @@ Future<void> showCellDetailModal({
   required WeekRange week,
   MacroCategoryModel? macroCategory,
   CategoryModel? category,
-  SubcategoryModel? subcategory,
   ConceptModel? concept,
   bool isTransfers = false,
 }) async {
@@ -33,7 +31,6 @@ Future<void> showCellDetailModal({
     week: week,
     macroCategory: macroCategory,
     category: category,
-    subcategory: subcategory,
     concept: concept,
     isTransfers: isTransfers,
   );
@@ -85,7 +82,6 @@ class CellDetailModalContent extends ConsumerWidget {
     required this.week,
     this.macroCategory,
     this.category,
-    this.subcategory,
     this.concept,
     this.isTransfers = false,
   });
@@ -93,7 +89,6 @@ class CellDetailModalContent extends ConsumerWidget {
   final WeekRange week;
   final MacroCategoryModel? macroCategory;
   final CategoryModel? category;
-  final SubcategoryModel? subcategory;
   final ConceptModel? concept;
   final bool isTransfers;
 
@@ -113,7 +108,6 @@ class CellDetailModalContent extends ConsumerWidget {
     final isConceptArchived =
         !isTransfers &&
         ((concept?.isArchived ?? false) ||
-            (subcategory?.isArchived ?? false) ||
             (category?.isArchived ?? false) ||
             (macroCategory?.isArchived ?? false));
     final cellData = isTransfers
@@ -131,8 +125,7 @@ class CellDetailModalContent extends ConsumerWidget {
     final IconData headerIcon = isTransfers
         ? Icons.swap_horiz
         : CategoryIcons.fromCodePoint(
-            subcategory?.iconCodePoint ??
-                category?.iconCodePoint ??
+            category?.iconCodePoint ??
                 macroCategory?.iconCodePoint ??
                 Icons.receipt_long_outlined.codePoint,
           );
@@ -143,11 +136,6 @@ class CellDetailModalContent extends ConsumerWidget {
     final hierarchySegments = <String>[
       if (macroCategory != null) macroCategory!.name,
       if (category != null) category!.name,
-      if (subcategory != null &&
-          (category == null ||
-              subcategory!.name.trim().toLowerCase() !=
-                  category!.name.trim().toLowerCase()))
-        subcategory!.name,
     ];
     final String subtitle = isTransfers
         ? 'Sem ${week.weekIndexInMonth} · ${week.formatHeaderRange()}'

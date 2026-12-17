@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
 import 'package:hive_ce/hive_ce.dart';
 
 import '../core/utils/week_calculator.dart';
@@ -12,9 +11,9 @@ import '../models/macro_category_model.dart';
 import '../models/month_plan_model.dart';
 import '../models/recurrence_exception_model.dart';
 import '../models/recurring_rule_model.dart';
-import '../models/subcategory_model.dart';
 import '../models/transaction_model.dart';
 import '../services/backup_service.dart';
+import '../services/legacy_hierarchy_migration.dart';
 import '../services/mock_seed_service.dart';
 import 'cash_flow_repository.dart';
 
@@ -23,18 +22,17 @@ import 'cash_flow_repository.dart';
 /// Almacena cada entidad como JSON serializado (`Box<String>`) usando los
 /// métodos manuales `toJson`/`fromJson` de cada modelo, sin generación de código.
 ///
-/// Soporta migración automática desde esquemas previos:
-/// - v1 (2 niveles: `categories` -> `subcategories`)
-/// - v2 (3 niveles: `macro_categories` -> `subcategories` -> `concepts`)
-/// hacia el esquema actual de 4 niveles (`macro_categories` -> `categories` ->
-/// `subcategories` -> `concepts`) sin perder movimientos ni configuración.
+/// Migra automáticamente bases de esquemas previos (v1 de 2 niveles, v2 de
+/// 3 niveles con subcategorías bajo la Macro-categoría y v3/v4 de 4 niveles)
+/// al esquema actual de 3 niveles (`macro_categories` -> `categories` ->
+/// `concepts`) con [LegacyHierarchyMigration], sin perder movimientos ni
+/// configuración. La caja `subcategories` de esas versiones se borra.
 class HiveCashFlowRepository implements CashFlowRepository {
   HiveCashFlowRepository._({
     required Box<String> settingsBox,
     required Box<String> accountsBox,
     required Box<String> macroCategoriesBox,
     required Box<String> categoriesBox,
-    required Box<String> subcategoriesBox,
     required Box<String> conceptsBox,
     required Box<String> transactionsBox,
     required Box<String> recurringRulesBox,
@@ -45,7 +43,6 @@ class HiveCashFlowRepository implements CashFlowRepository {
        _accountsBox = accountsBox,
        _macroCategoriesBox = macroCategoriesBox,
        _categoriesBox = categoriesBox,
-       _subcategoriesBox = subcategoriesBox,
        _conceptsBox = conceptsBox,
        _transactionsBox = transactionsBox,
        _recurringRulesBox = recurringRulesBox,
@@ -57,8 +54,8 @@ class HiveCashFlowRepository implements CashFlowRepository {
 
   static const String _schemaVersionKey = 'schema_version';
 
-  /// v4 agrega la caja `month_plans` (vacía al migrar desde v3).
-  static const String _currentSchemaVersion = '4';
+  /// v4 agrega la caja `month_plans`; v5 deja la jerarquía en 3 niveles.
+  static const String _currentSchemaVersion = '5';
 
   /// Clave del registro de reemplazo pendiente (ver [replaceAll]).
   static const String _pendingReplaceKey = 'pending_snapshot';
@@ -67,7 +64,6 @@ class HiveCashFlowRepository implements CashFlowRepository {
   final Box<String> _accountsBox;
   final Box<String> _macroCategoriesBox;
   final Box<String> _categoriesBox;
-  final Box<String> _subcategoriesBox;
   final Box<String> _conceptsBox;
   final Box<String> _transactionsBox;
   final Box<String> _recurringRulesBox;
@@ -88,9 +84,6 @@ class HiveCashFlowRepository implements CashFlowRepository {
       '${boxPrefix}macro_categories',
     );
     final categoriesBox = await Hive.openBox<String>('${boxPrefix}categories');
-    final subcategoriesBox = await Hive.openBox<String>(
-      '${boxPrefix}subcategories',
-    );
     final conceptsBox = await Hive.openBox<String>('${boxPrefix}concepts');
     final transactionsBox = await Hive.openBox<String>(
       '${boxPrefix}transactions',
@@ -104,6 +97,7 @@ class HiveCashFlowRepository implements CashFlowRepository {
     final monthPlansBox = await Hive.openBox<String>(
       '${boxPrefix}month_plans',
     );
+    final legacySubcategoriesBoxName = '${boxPrefix}subcategories';
     final pendingReplaceBox = await Hive.openBox<String>(
       '${boxPrefix}pending_replace',
     );
@@ -113,7 +107,6 @@ class HiveCashFlowRepository implements CashFlowRepository {
       accountsBox: accountsBox,
       macroCategoriesBox: macroCategoriesBox,
       categoriesBox: categoriesBox,
-      subcategoriesBox: subcategoriesBox,
       conceptsBox: conceptsBox,
       transactionsBox: transactionsBox,
       recurringRulesBox: recurringRulesBox,
@@ -132,23 +125,12 @@ class HiveCashFlowRepository implements CashFlowRepository {
       final seed = (seedDataBuilder ?? MockSeedService.createSeedData)();
       await repo.replaceAll(seed);
     } else if (settingsBox.get(_schemaVersionKey) != _currentSchemaVersion) {
-      final hasLegacyV1Categories = _boxHasLegacyV1Categories(categoriesBox);
-      if (hasLegacyV1Categories &&
-          macroCategoriesBox.isEmpty &&
-          conceptsBox.isEmpty) {
-        await _migrateV1TwoLevelBoxes(
-          macroCategoriesBox: macroCategoriesBox,
-          categoriesBox: categoriesBox,
-          subcategoriesBox: subcategoriesBox,
-          conceptsBox: conceptsBox,
-        );
-      } else if (_boxHasLegacyV2Subcategories(subcategoriesBox)) {
-        await _migrateV2ThreeLevelBoxes(
-          categoriesBox: categoriesBox,
-          subcategoriesBox: subcategoriesBox,
-        );
-      }
-      await settingsBox.put(_schemaVersionKey, _currentSchemaVersion);
+      await repo._migrateLegacyHierarchy(legacySubcategoriesBoxName);
+    }
+
+    // Caja de las versiones de 4 niveles: ya migrada, no se vuelve a usar.
+    if (await Hive.boxExists(legacySubcategoriesBoxName)) {
+      await Hive.deleteBoxFromDisk(legacySubcategoriesBoxName);
     }
 
     return repo;
@@ -170,174 +152,47 @@ class HiveCashFlowRepository implements CashFlowRepository {
     return false;
   }
 
-  static bool _boxHasLegacyV2Subcategories(Box<String> subcategoriesBox) {
-    for (final raw in subcategoriesBox.values) {
-      try {
-        final decoded = jsonDecode(raw);
-        if (decoded is Map &&
-            decoded['macroCategoryId'] is String &&
-            decoded['categoryId'] == null) {
-          return true;
-        }
-      } catch (_) {
-        // Ignorar entradas corruptas al inspeccionar esquema
-      }
-    }
-    return false;
-  }
+  /// Lleva una base de un esquema anterior a la jerarquía de 3 niveles.
+  ///
+  /// Reescribe todo con [replaceAll], que guarda antes la instantánea
+  /// completa: si la app se cierra a mitad, [open] termina la migración.
+  Future<void> _migrateLegacyHierarchy(String subcategoriesBoxName) async {
+    List<Map<String, dynamic>> rawValues(Iterable<String> values) =>
+        values.map(_decodeMap).toList();
 
-  /// Migra esquema v1 (`categories` con `type`, `subcategories` con `categoryId`)
-  /// a 4 niveles (`macro_categories` -> `categories` -> `subcategories` -> `concepts`).
-  static Future<void> _migrateV1TwoLevelBoxes({
-    required Box<String> macroCategoriesBox,
-    required Box<String> categoriesBox,
-    required Box<String> subcategoriesBox,
-    required Box<String> conceptsBox,
-  }) async {
-    const defaultIncomeMacroId = 'macro_migrated_income';
-    const defaultExpenseMacroId = 'macro_migrated_expense';
+    final Box<String>? subcategoriesBox =
+        await Hive.boxExists(subcategoriesBoxName)
+        ? await Hive.openBox<String>(subcategoriesBoxName)
+        : null;
+    final rawSubcategories = rawValues(
+      subcategoriesBox?.values ?? const <String>[],
+    );
+    await subcategoriesBox?.close();
 
-    final migratedMacros = <MacroCategoryModel>[
-      MacroCategoryModel(
-        id: defaultIncomeMacroId,
-        name: 'Ingresos Principales',
-        type: MacroCategoryType.income,
-        colorValue: const Color(0xFF0D8A6A).toARGB32(),
-        iconCodePoint: Icons.trending_up.codePoint,
-        sortOrder: 0,
+    final isV1 =
+        _boxHasLegacyV1Categories(_categoriesBox) &&
+        _macroCategoriesBox.isEmpty &&
+        _conceptsBox.isEmpty;
+    final hierarchy = LegacyHierarchyMigration.migrate(<String, dynamic>{
+      'macroCategories': rawValues(_macroCategoriesBox.values),
+      'categories': rawValues(_categoriesBox.values),
+      'subcategories': rawSubcategories,
+      'concepts': rawValues(_conceptsBox.values),
+    }, isV1: isV1);
+
+    await replaceAll(
+      CashFlowSnapshot(
+        settings: await getSettings(),
+        accounts: await getAccounts(),
+        macroCategories: hierarchy.macroCategories,
+        categories: hierarchy.categories,
+        concepts: hierarchy.concepts,
+        transactions: await getTransactions(),
+        recurringRules: await getRecurringRules(),
+        recurrenceExceptions: await getRecurrenceExceptions(),
+        monthPlans: await getMonthPlans(),
       ),
-      MacroCategoryModel(
-        id: defaultExpenseMacroId,
-        name: 'Gastos Generales',
-        type: MacroCategoryType.expense,
-        colorValue: const Color(0xFF3949AB).toARGB32(),
-        iconCodePoint: Icons.receipt_long_outlined.codePoint,
-        sortOrder: 1,
-      ),
-    ];
-
-    final migratedCategories = <CategoryModel>[];
-    final migratedSubcategories = <SubcategoryModel>[];
-    for (final raw in categoriesBox.values) {
-      final map = Map<String, dynamic>.from(jsonDecode(raw) as Map);
-      final oldId = map['id'] as String;
-      final isIncome = (map['type'] as String?) == 'income';
-      final newCatId = 'cat_$oldId';
-      migratedCategories.add(
-        CategoryModel(
-          id: newCatId,
-          macroCategoryId: isIncome
-              ? defaultIncomeMacroId
-              : defaultExpenseMacroId,
-          name: map['name'] as String,
-          iconCodePoint: map['iconCodePoint'] as int?,
-          sortOrder: (map['sortOrder'] as int?) ?? 0,
-          isArchived: (map['isArchived'] as bool?) ?? false,
-        ),
-      );
-      migratedSubcategories.add(
-        SubcategoryModel(
-          id: oldId,
-          categoryId: newCatId,
-          name: map['name'] as String,
-          iconCodePoint: map['iconCodePoint'] as int?,
-          sortOrder: (map['sortOrder'] as int?) ?? 0,
-          isArchived: (map['isArchived'] as bool?) ?? false,
-        ),
-      );
-    }
-
-    final migratedConcepts = <ConceptModel>[];
-    for (final raw in subcategoriesBox.values) {
-      final map = Map<String, dynamic>.from(jsonDecode(raw) as Map);
-      final rawPeriod = map['budgetPeriod'] as String?;
-      migratedConcepts.add(
-        ConceptModel(
-          id: map['id'] as String,
-          subcategoryId: (map['subcategoryId'] ?? map['categoryId']) as String,
-          name: map['name'] as String,
-          budgetCents: map['budgetCents'] as int?,
-          budgetPeriod: rawPeriod == null
-              ? null
-              : BudgetPeriod.fromJson(rawPeriod),
-          sortOrder: (map['sortOrder'] as int?) ?? 0,
-          isArchived: (map['isArchived'] as bool?) ?? false,
-        ),
-      );
-    }
-
-    // Orden seguro: persistir primero los nuevos conceptos antes de sobrescribir
-    // subcategories/categories, y escribir macroCategories al final.
-    await conceptsBox.putAll(<String, String>{
-      for (final c in migratedConcepts) c.id: jsonEncode(c.toJson()),
-    });
-    await subcategoriesBox.clear();
-    await subcategoriesBox.putAll(<String, String>{
-      for (final s in migratedSubcategories) s.id: jsonEncode(s.toJson()),
-    });
-    await categoriesBox.clear();
-    await categoriesBox.putAll(<String, String>{
-      for (final c in migratedCategories) c.id: jsonEncode(c.toJson()),
-    });
-    await macroCategoriesBox.putAll(<String, String>{
-      for (final m in migratedMacros) m.id: jsonEncode(m.toJson()),
-    });
-  }
-
-  /// Migra esquema v2 (3 niveles: `macro_categories` -> `subcategories` con `macroCategoryId`
-  /// -> `concepts`) a 4 niveles creando una Categoría puente por cada Subcategoría v2
-  /// y preservando exactamente los IDs de Subcategorías y Conceptos.
-  static Future<void> _migrateV2ThreeLevelBoxes({
-    required Box<String> categoriesBox,
-    required Box<String> subcategoriesBox,
-  }) async {
-    final migratedCategories = <CategoryModel>[];
-    final updatedSubcategories = <SubcategoryModel>[];
-
-    for (final raw in subcategoriesBox.values) {
-      final map = Map<String, dynamic>.from(jsonDecode(raw) as Map);
-      final subId = map['id'] as String;
-      final existingCatId = map['categoryId'] as String?;
-      final macroId = map['macroCategoryId'] as String?;
-      if (existingCatId != null || macroId == null) continue;
-
-      final catId = 'cat_$subId';
-      final name = map['name'] as String;
-      final iconCodePoint = map['iconCodePoint'] as int?;
-      final sortOrder = (map['sortOrder'] as int?) ?? 0;
-      final isArchived = (map['isArchived'] as bool?) ?? false;
-
-      migratedCategories.add(
-        CategoryModel(
-          id: catId,
-          macroCategoryId: macroId,
-          name: name,
-          iconCodePoint: iconCodePoint,
-          sortOrder: sortOrder,
-          isArchived: isArchived,
-        ),
-      );
-      updatedSubcategories.add(
-        SubcategoryModel(
-          id: subId,
-          categoryId: catId,
-          name: name,
-          iconCodePoint: iconCodePoint,
-          sortOrder: sortOrder,
-          isArchived: isArchived,
-        ),
-      );
-    }
-
-    if (migratedCategories.isEmpty) return;
-
-    // Usar putAll sin clear() para no borrar subcategorías ya migradas a v3.
-    await categoriesBox.putAll(<String, String>{
-      for (final c in migratedCategories) c.id: jsonEncode(c.toJson()),
-    });
-    await subcategoriesBox.putAll(<String, String>{
-      for (final s in updatedSubcategories) s.id: jsonEncode(s.toJson()),
-    });
+    );
   }
 
   Future<void> close() async {
@@ -345,7 +200,6 @@ class HiveCashFlowRepository implements CashFlowRepository {
     await _accountsBox.close();
     await _macroCategoriesBox.close();
     await _categoriesBox.close();
-    await _subcategoriesBox.close();
     await _conceptsBox.close();
     await _transactionsBox.close();
     await _recurringRulesBox.close();
@@ -365,7 +219,6 @@ class HiveCashFlowRepository implements CashFlowRepository {
       accounts: await getAccounts(),
       macroCategories: await getMacroCategories(),
       categories: await getCategories(),
-      subcategories: await getSubcategories(),
       concepts: await getConcepts(),
       transactions: await getTransactions(),
       recurringRules: await getRecurringRules(),
@@ -444,28 +297,6 @@ class HiveCashFlowRepository implements CashFlowRepository {
   @override
   Future<void> deleteCategory(String id) async {
     await _categoriesBox.delete(id);
-  }
-
-  @override
-  Future<List<SubcategoryModel>> getSubcategories() async {
-    return List<SubcategoryModel>.unmodifiable(
-      _subcategoriesBox.values.map(
-        (raw) => SubcategoryModel.fromJson(_decodeMap(raw)),
-      ),
-    );
-  }
-
-  @override
-  Future<void> saveSubcategory(SubcategoryModel subcategory) async {
-    await _subcategoriesBox.put(
-      subcategory.id,
-      jsonEncode(subcategory.toJson()),
-    );
-  }
-
-  @override
-  Future<void> deleteSubcategory(String id) async {
-    await _subcategoriesBox.delete(id);
   }
 
   @override
@@ -581,35 +412,13 @@ class HiveCashFlowRepository implements CashFlowRepository {
 
   /// Decodifica la copia escrita por [replaceAll] tal cual, sin las
   /// validaciones de importación de respaldos: es el estado que la app ya
-  /// había decidido guardar.
+  /// había decidido guardar. Una copia de una versión anterior de la app se
+  /// migra a 3 niveles.
   CashFlowSnapshot _decodePendingSnapshot(String raw) {
     final root = _decodeMap(raw);
-    final data = Map<String, dynamic>.from(root['data'] as Map);
-    List<T> list<T>(String key, T Function(Map<String, dynamic>) fromJson) =>
-        List<T>.unmodifiable(
-          (data[key] as List).map(
-            (item) => fromJson(Map<String, dynamic>.from(item as Map)),
-          ),
-        );
-    return CashFlowSnapshot(
-      settings: AppSettingsModel.fromJson(
-        Map<String, dynamic>.from(data['settings'] as Map),
-      ),
-      accounts: list('accounts', AccountModel.fromJson),
-      macroCategories: list('macroCategories', MacroCategoryModel.fromJson),
-      categories: list('categories', CategoryModel.fromJson),
-      subcategories: list('subcategories', SubcategoryModel.fromJson),
-      concepts: list('concepts', ConceptModel.fromJson),
-      transactions: list('transactions', TransactionModel.fromJson),
-      recurringRules: list('recurringRules', RecurringRuleModel.fromJson),
-      recurrenceExceptions: list(
-        'recurrenceExceptions',
-        RecurrenceExceptionModel.fromJson,
-      ),
-      // Ausente en copias escritas antes de v4.
-      monthPlans: data['monthPlans'] == null
-          ? const <MonthPlanModel>[]
-          : list('monthPlans', MonthPlanModel.fromJson),
+    return BackupService.decodeData(
+      Map<String, dynamic>.from(root['data'] as Map),
+      schemaVersion: root['schemaVersion'] as int,
     );
   }
 
@@ -634,7 +443,6 @@ class HiveCashFlowRepository implements CashFlowRepository {
     await _accountsBox.clear();
     await _macroCategoriesBox.clear();
     await _categoriesBox.clear();
-    await _subcategoriesBox.clear();
     await _conceptsBox.clear();
     await _transactionsBox.clear();
     await _recurringRulesBox.clear();
@@ -649,9 +457,6 @@ class HiveCashFlowRepository implements CashFlowRepository {
     });
     await _categoriesBox.putAll(<String, String>{
       for (final c in snapshot.categories) c.id: jsonEncode(c.toJson()),
-    });
-    await _subcategoriesBox.putAll(<String, String>{
-      for (final s in snapshot.subcategories) s.id: jsonEncode(s.toJson()),
     });
     await _conceptsBox.putAll(<String, String>{
       for (final c in snapshot.concepts) c.id: jsonEncode(c.toJson()),
