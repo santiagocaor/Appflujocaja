@@ -840,8 +840,12 @@ class _BudgetAlertsCard extends StatelessWidget {
     final isExceeded = item.isExceeded;
     final barColor = isExceeded ? AppTheme.warning : const Color(0xFFF59E0B);
 
-    final periodLabel = item.period == BudgetPeriod.weekly && item.week != null
-        ? 'Semanal (${item.week!.formatHeaderRange()})'
+    final week = item.week;
+    final periodLabel = item.period == BudgetPeriod.weekly && week != null
+        ? (week.dayCount < 7
+              ? 'Semanal (${week.formatHeaderRange()} · '
+                    '${week.dayCount} ${week.dayCount == 1 ? 'día' : 'días'})'
+              : 'Semanal (${week.formatHeaderRange()})')
         : 'Mensual';
 
     return Container(

@@ -267,6 +267,9 @@ class WeekRange {
   /// Clave estable basada en la fecha de inicio del tramo (`YYYY-MM-DD`).
   String get key => WeekCalculator.toIsoDate(start);
 
+  /// Cantidad de días del tramo (1..7; menos de 7 si está recortado al mes).
+  int get dayCount => WeekCalculator.daysBetween(start, end) + 1;
+
   /// Indica si [date] (sin hora) cae dentro de este tramo (inclusive).
   bool contains(DateTime date) {
     return WeekCalculator.compareDates(date, start) >= 0 &&

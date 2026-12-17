@@ -1184,13 +1184,19 @@ class MatrixViewModel {
     return WeekCalculator.compareDates(week.start, settings.startDate) < 0;
   }
 
+  /// Compara con el presupuesto semanal proporcional a los días del tramo
+  /// (ver [ConceptModel.weeklyBudgetCentsFor]).
   bool isConceptOverWeeklyBudget(ConceptModel concept, String weekKey) {
-    if (concept.budgetCents == null ||
-        concept.budgetPeriod != BudgetPeriod.weekly) {
-      return false;
+    WeekRange? week;
+    for (final w in weeks) {
+      if (w.key == weekKey) {
+        week = w;
+        break;
+      }
     }
-    return cellForConcept(concept.id, weekKey).totalCents >
-        concept.budgetCents!;
+    final budget = week == null ? null : concept.weeklyBudgetCentsFor(week);
+    if (budget == null) return false;
+    return cellForConcept(concept.id, weekKey).totalCents > budget;
   }
 
   bool isConceptOverMonthlyBudget(ConceptModel concept) {
