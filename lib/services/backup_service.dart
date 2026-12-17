@@ -7,6 +7,7 @@ import '../models/app_settings_model.dart';
 import '../models/category_model.dart';
 import '../models/concept_model.dart';
 import '../models/macro_category_model.dart';
+import '../models/month_plan_model.dart';
 import '../models/recurrence_exception_model.dart';
 import '../models/recurring_rule_model.dart';
 import '../models/subcategory_model.dart';
@@ -39,12 +40,12 @@ class ParsedBackup {
 }
 
 /// Servicio puro de exportación e importación de respaldos completos en JSON
-/// con control de `schemaVersion` y migración automática desde v1 y v2 hacia v3 (4 niveles).
+/// con control de `schemaVersion` y migración automática desde v1 y v2 hacia 4 niveles (v3); v4 agrega los planes mensuales.
 class BackupService {
   const BackupService._();
 
   static const String appIdentifier = 'app_flujocaja';
-  static const int currentSchemaVersion = 3;
+  static const int currentSchemaVersion = 4;
 
   /// Sugiere un nombre de archivo con fecha local (ej. `flujocaja_respaldo_2026-12-15.json`).
   static String suggestedFileName({DateTime? now}) {
@@ -81,6 +82,7 @@ class BackupService {
         'recurrenceExceptions': snapshot.recurrenceExceptions
             .map((e) => e.toJson())
             .toList(),
+        'monthPlans': snapshot.monthPlans.map((p) => p.toJson()).toList(),
       },
     };
 
@@ -90,7 +92,7 @@ class BackupService {
     return jsonEncode(payload);
   }
 
-  /// Parsea y valida un respaldo JSON. Soporta `schemaVersion` 1, 2 y 3.
+  /// Parsea y valida un respaldo JSON. Soporta `schemaVersion` 1 a 4 (antes de v4 no hay planes mensuales).
   static ParsedBackup parseBackupJson(String rawJson) {
     final trimmed = rawJson.trim();
     if (trimmed.isEmpty) {
@@ -233,6 +235,11 @@ class BackupService {
         'recurrenceExceptions',
         RecurrenceExceptionModel.fromJson,
       );
+      final monthPlans = _parseList(
+        data['monthPlans'],
+        'monthPlans',
+        MonthPlanModel.fromJson,
+      );
 
       _validateReferences(
         accounts: accounts,
@@ -243,6 +250,7 @@ class BackupService {
         transactions: transactions,
         recurringRules: recurringRules,
         recurrenceExceptions: recurrenceExceptions,
+        monthPlans: monthPlans,
       );
 
       return ParsedBackup(
@@ -263,6 +271,7 @@ class BackupService {
           recurrenceExceptions: List<RecurrenceExceptionModel>.unmodifiable(
             recurrenceExceptions,
           ),
+          monthPlans: List<MonthPlanModel>.unmodifiable(monthPlans),
         ),
       );
     } on BackupFormatException {
@@ -287,6 +296,7 @@ class BackupService {
     required List<TransactionModel> transactions,
     required List<RecurringRuleModel> recurringRules,
     required List<RecurrenceExceptionModel> recurrenceExceptions,
+    required List<MonthPlanModel> monthPlans,
   }) {
     Set<String> uniqueIds<T>(
       List<T> items,
@@ -323,6 +333,9 @@ class BackupService {
     uniqueIds(transactions, (t) => t.id, 'movimientos');
     final ruleIds = uniqueIds(recurringRules, (r) => r.id, 'recurrencias');
     uniqueIds(recurrenceExceptions, (e) => e.id, 'excepciones de recurrencia');
+    // Los planes pueden nombrar conceptos ya eliminados (son una foto del
+    // pasado), así que solo se exige un plan por mes.
+    uniqueIds(monthPlans, (p) => p.id, 'planes mensuales');
 
     for (final c in categories) {
       if (!macroById.containsKey(c.macroCategoryId)) {

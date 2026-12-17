@@ -6,6 +6,7 @@ import '../models/app_settings_model.dart';
 import '../models/category_model.dart';
 import '../models/concept_model.dart';
 import '../models/macro_category_model.dart';
+import '../models/month_plan_model.dart';
 import '../models/subcategory_model.dart';
 import '../models/transaction_model.dart';
 import '../services/balance_calculator.dart';
@@ -524,6 +525,148 @@ final dashboardViewModelProvider = Provider<AsyncValue<DashboardViewModel>>((
       lowBalanceAlerts: List<LowBalanceAlertItem>.unmodifiable(lowBalanceAlerts),
       budgetAlerts: List<BudgetAlertItem>.unmodifiable(budgetAlerts),
       overdueProjected: List<OverdueProjectedItem>.unmodifiable(overdueProjected),
+    );
+  });
+});
+
+/// Plan contra real de una Macro-categoría en lo que va del mes.
+class MacroPlanVsActual {
+  const MacroPlanVsActual({
+    required this.macroCategory,
+    required this.planToDateCents,
+    required this.actualToDateCents,
+    required this.planMonthCents,
+  });
+
+  final MacroCategoryModel macroCategory;
+
+  /// Plan de las semanas que ya empezaron.
+  final int planToDateCents;
+
+  /// Realizado en las semanas que ya empezaron.
+  final int actualToDateCents;
+
+  /// Plan del mes completo.
+  final int planMonthCents;
+
+  bool get isIncome => macroCategory.type == MacroCategoryType.income;
+  int get differenceCents => actualToDateCents - planToDateCents;
+
+  /// Más ingreso o menos gasto que lo planeado.
+  bool get isFavorable => isIncome ? differenceCents > 0 : differenceCents < 0;
+}
+
+/// Concepto con desviación (Real − Plan) en las semanas ya iniciadas.
+class ConceptDeviation {
+  const ConceptDeviation({
+    required this.concept,
+    required this.macroCategory,
+    required this.planToDateCents,
+    required this.actualToDateCents,
+  });
+
+  final ConceptModel concept;
+  final MacroCategoryModel macroCategory;
+  final int planToDateCents;
+  final int actualToDateCents;
+
+  bool get isIncome => macroCategory.type == MacroCategoryType.income;
+  int get differenceCents => actualToDateCents - planToDateCents;
+  bool get isFavorable => isIncome ? differenceCents > 0 : differenceCents < 0;
+}
+
+/// Comparación plan vs real del mes seleccionado para el Dashboard.
+class PlanVsActualViewModel {
+  const PlanVsActualViewModel({
+    required this.month,
+    required this.plan,
+    required this.startedWeekCount,
+    required this.weekCount,
+    required this.macroRows,
+    required this.topDeviations,
+  });
+
+  /// Cantidad máxima de conceptos en [topDeviations].
+  static const int maxDeviations = 5;
+
+  final MatrixMonth month;
+  final MonthPlanModel? plan;
+
+  /// Semanas del mes que ya empezaron (las que entran en la comparación).
+  final int startedWeekCount;
+  final int weekCount;
+  final List<MacroPlanVsActual> macroRows;
+
+  /// Mayores desviaciones absolutas, de mayor a menor.
+  final List<ConceptDeviation> topDeviations;
+}
+
+/// Deriva la comparación plan vs real de [matrixViewModelProvider] para usar
+/// exactamente los mismos montos que la matriz en modo Plan / Real.
+final planVsActualProvider = Provider<AsyncValue<PlanVsActualViewModel>>((
+  ref,
+) {
+  return ref.watch(matrixViewModelProvider).whenData((vm) {
+    final started = vm.differenceValues.includedWeekKeys;
+
+    int sumStarted(Map<String, int>? byWeek) {
+      if (byWeek == null) return 0;
+      var total = 0;
+      for (final entry in byWeek.entries) {
+        if (started.contains(entry.key)) total += entry.value;
+      }
+      return total;
+    }
+
+    final macroRows = <MacroPlanVsActual>[];
+    final deviations = <ConceptDeviation>[];
+    for (final group in <MacroCategoryGroup>[
+      ...vm.incomeGroups,
+      ...vm.expenseGroups,
+    ]) {
+      final macro = group.macroCategory;
+      final row = MacroPlanVsActual(
+        macroCategory: macro,
+        planToDateCents: sumStarted(vm.planValues.macroCategoryWeek[macro.id]),
+        actualToDateCents: sumStarted(
+          vm.actualValues.macroCategoryWeek[macro.id],
+        ),
+        planMonthCents: vm.planValues.macroCategoryMonth[macro.id] ?? 0,
+      );
+      if (row.planMonthCents != 0 || row.actualToDateCents != 0) {
+        macroRows.add(row);
+      }
+      for (final cat in group.categories) {
+        for (final sub in cat.subcategories) {
+          for (final concept in sub.concepts) {
+            final deviation = ConceptDeviation(
+              concept: concept,
+              macroCategory: macro,
+              planToDateCents: sumStarted(
+                vm.planValues.conceptWeek[concept.id],
+              ),
+              actualToDateCents: sumStarted(
+                vm.actualValues.conceptWeek[concept.id],
+              ),
+            );
+            if (deviation.differenceCents != 0) deviations.add(deviation);
+          }
+        }
+      }
+    }
+    deviations.sort(
+      (a, b) => b.differenceCents.abs().compareTo(a.differenceCents.abs()),
+    );
+
+    return PlanVsActualViewModel(
+      month: vm.month,
+      plan: vm.monthPlan,
+      startedWeekCount: started.length,
+      weekCount: vm.weeks.length,
+      macroRows: List<MacroPlanVsActual>.unmodifiable(macroRows),
+      topDeviations: List<ConceptDeviation>.unmodifiable(
+        deviations.take(PlanVsActualViewModel.maxDeviations),
+      ),
     );
   });
 });

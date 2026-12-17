@@ -23,9 +23,10 @@ Aplicación multiplataforma en **Flutter** (*mobile-first*, con soporte para Web
 - **Corte de series ("esta y las siguientes"):** Al editar o eliminar desde una ocurrencia, la regla original se trunca (`endDate` = día previo al corte) o se reemplaza, y se borran sus excepciones con fecha original desde el corte. Las ocurrencias posteriores al corte que el usuario había adelantado a una fecha anterior al corte se convierten en movimientos únicos (`tx_<idExcepción>`), con los mismos valores visibles; el motor deja de recorrer la serie en `endDate`, así que si no se perderían. Si la regla nueva vuelve a generar su fecha original, esa fecha se marca `deleted` para no duplicar el movimiento. La ocurrencia sobre la que actúa el usuario nunca se conserva así.
 - **Estados (`projected` / `actual`):** Marcar como Realizado modifica el mismo registro (o crea excepción `modified` con estado `actual` si proviene de una recurrencia), sin duplicar registros. Al editar "esta y las siguientes", el formulario propone el estado por defecto de la serie (no el de la ocurrencia elegida) y la ocurrencia editada conserva su propio estado mediante una excepción en la primera ocurrencia de la serie resultante.
 - **Jerarquía de clasificación (4 niveles bajo Ingresos / Gastos):** `Macro-categoría → Categoría → Subcategoría → Concepto`. Los movimientos (`income` / `expense`) y presupuestos opcionales se asocian al **Concepto**, con subtotales colapsables automáticos en Subcategoría, Categoría y Macro-categoría, más selector rápido de nivel de agrupación en la matriz (`Macro / Cat. / Sub. / Todo`).
-- **Migración automática de esquemas:** Hive y `BackupService` (`schemaVersion: 3`) migran automáticamente respaldos y bases previas de 2 niveles (v1) y 3 niveles (v2) a 4 niveles (v3) preservando IDs y movimientos.
+- **Migración automática de esquemas:** Hive y `BackupService` (`schemaVersion: 4`) migran automáticamente respaldos y bases previas de 2 niveles (v1) y 3 niveles (v2) a 4 niveles (v3) preservando IDs y movimientos. v4 agrega los planes mensuales (`monthPlans`, caja Hive `month_plans`); respaldos y bases v1–v3 se cargan sin planes.
 - **Reemplazo completo seguro en Hive:** `HiveCashFlowRepository.replaceAll` (importar respaldo, limpiar movimientos, datos de demostración) guarda primero la instantánea completa en la caja `pending_replace`; si la app se cierra a mitad, `open()` termina el reemplazo desde esa copia antes de cualquier otra comprobación, en lugar de sembrar datos de demostración sobre los del usuario.
-- **Validación de respaldos:** `BackupService.parseBackupJson` rechaza respaldos con IDs duplicados, referencias rotas (cuentas, jerarquía, conceptos, recurrencias de las excepciones) o movimientos cuyo tipo no coincide con su Macro-categoría.
+- **Plan vs real (línea base mensual):** `MonthPlanModel` (`plan_YYYY-MM`) es una foto por Concepto y tramo semanal de todos los movimientos del mes (proyectados y realizados, con recurrencias; sin transferencias ni fechas anteriores al inicio), calculada por `MonthPlanService.capture`. Se fija sola la primera vez que se abre la app en el mes (`CashFlowDataNotifier.build`) y el usuario puede volver a fijarla ("Volver a fijar el plan"); editar o confirmar movimientos no la cambia. Real = solo movimientos `actual`. Diferencia = Real − Plan, solo en tramos ya iniciados (`inicio <= hoy`); en gastos, positiva es desfavorable. La matriz tiene el selector `Proy. / Plan / Real / Dif.` (las filas fijas de saldos siguen mostrando la proyección) y el dashboard la tarjeta "Plan vs real" (por Macro-categoría y mayores desviaciones). "Limpiar movimientos" borra los planes.
+- **Validación de respaldos:** `BackupService.parseBackupJson` rechaza respaldos con IDs duplicados (incluido más de un plan por mes), referencias rotas (cuentas, jerarquía, conceptos, recurrencias de las excepciones) o movimientos cuyo tipo no coincide con su Macro-categoría.
 - **Versión de Flutter fija:** CI (`ci.yml`) y el despliegue (`deploy_web.yml`) usan **Flutter 3.32.8** (Dart 3.8.1), la misma versión con la que se genera `pubspec.lock` en local; con ella `flutter analyze` no da avisos. Subir de versión es una decisión explícita: actualizar ambos workflows y `pubspec.lock` a la vez. Pasar a Flutter ≥3.47 exige migrar `package:flutter/material.dart` a `material_ui` / `cupertino_ui` y `DropdownButtonFormField.value` a `initialValue`.
 - **Seguimiento:** Este archivo (`CLAUDE.md`) mantiene el plan y estado de las fases.
 
@@ -45,12 +46,14 @@ Aplicación multiplataforma en **Flutter** (*mobile-first*, con soporte para Web
   - `recurring_rule_model.dart`
   - `recurrence_exception_model.dart`
   - `app_settings_model.dart` (fecha de inicio normalizada a lunes y umbral mínimo de alerta)
+  - `month_plan_model.dart` (foto del plan mensual para plan vs real)
 - `repositories/`: interfaz `CashFlowRepository` e implementaciones (`InMemoryCashFlowRepository`, y en Fase 2 `HiveCashFlowRepository`).
 - `services/`:
   - `mock_seed_service.dart`
   - `recurrence_engine.dart`
   - `balance_calculator.dart` (función pura de cálculo y arrastre continuo de saldos)
   - `backup_service.dart` (Fase 5)
+  - `month_plan_service.dart` (captura del plan mensual)
 - `providers/`: estado de la aplicación con `flutter_riverpod` (`Notifier` / `AsyncNotifier`).
 - `ui/screens/`: `cashflow_matrix_screen.dart` (Fase 1), `settings_screen.dart` (Fase 2), `categories_screen.dart` (Fase 3), `dashboard_screen.dart` (Fase 4).
 - `ui/widgets/`: tabla matriz (`TableView`), modal/dialog de detalle de celda y formulario de registro rápido.
@@ -76,3 +79,4 @@ Aplicación multiplataforma en **Flutter** (*mobile-first*, con soporte para Web
 | **Fase 3** | CRUD completo de jerarquía de 4 niveles (`Macro-categorías → Categorías → Subcategorías → Conceptos`) con agrupación rápida en matriz, marcar como Realizado, edición y eliminación de movimientos, y edición/eliminación de recurrencias ("solo esta" / "esta y las siguientes"). | **Completada** |
 | **Fase 4** | Dashboard con gráficos (`fl_chart`), alertas de presupuesto y proyectados vencidos. | **Completada** |
 | **Fase 5** | Exportar e importar respaldo completo en JSON con `schemaVersion` y confirmación previa. | **Completada** |
+| **Fase 6** | Plan vs real: foto mensual del plan, selector Proyectado / Plan / Real / Diferencia en la matriz y tarjeta en el dashboard. | **Completada** |

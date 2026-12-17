@@ -28,7 +28,7 @@ void main() {
 
   group('BackupService - serialización, schemaVersion y migración', () {
     test(
-      'encodeSnapshot y parseBackupJson conservan las 9 colecciones y schemaVersion v3 en round-trip',
+      'encodeSnapshot y parseBackupJson conservan las 9 colecciones y schemaVersion actual en round-trip',
       () {
         final fixedToday = DateTime(2026, 12, 15);
         final seed = MockSeedService.createSeedData(referenceToday: fixedToday);
@@ -404,7 +404,7 @@ void main() {
 
         // Verificar diálogo de confirmación previa con aviso y resumen
         expect(find.text('Confirmar importación de respaldo'), findsOneWidget);
-        expect(find.text('v3'), findsOneWidget);
+        expect(find.text('v4'), findsOneWidget);
         expect(
           find.textContaining('reemplazará todos los datos actuales'),
           findsOneWidget,

@@ -3,6 +3,7 @@ import '../models/app_settings_model.dart';
 import '../models/category_model.dart';
 import '../models/concept_model.dart';
 import '../models/macro_category_model.dart';
+import '../models/month_plan_model.dart';
 import '../models/recurrence_exception_model.dart';
 import '../models/recurring_rule_model.dart';
 import '../models/subcategory_model.dart';
@@ -36,6 +37,9 @@ class InMemoryCashFlowRepository implements CashFlowRepository {
       },
       _recurrenceExceptions = <String, RecurrenceExceptionModel>{
         for (final e in initialData.recurrenceExceptions) e.id: e,
+      },
+      _monthPlans = <String, MonthPlanModel>{
+        for (final p in initialData.monthPlans) p.id: p,
       };
 
   AppSettingsModel _settings;
@@ -47,6 +51,7 @@ class InMemoryCashFlowRepository implements CashFlowRepository {
   final Map<String, TransactionModel> _transactions;
   final Map<String, RecurringRuleModel> _recurringRules;
   final Map<String, RecurrenceExceptionModel> _recurrenceExceptions;
+  final Map<String, MonthPlanModel> _monthPlans;
 
   @override
   Future<CashFlowSnapshot> loadSnapshot() async {
@@ -66,6 +71,7 @@ class InMemoryCashFlowRepository implements CashFlowRepository {
       recurrenceExceptions: List<RecurrenceExceptionModel>.unmodifiable(
         _recurrenceExceptions.values,
       ),
+      monthPlans: List<MonthPlanModel>.unmodifiable(_monthPlans.values),
     );
   }
 
@@ -218,5 +224,17 @@ class InMemoryCashFlowRepository implements CashFlowRepository {
     _recurrenceExceptions
       ..clear()
       ..addEntries(snapshot.recurrenceExceptions.map((e) => MapEntry(e.id, e)));
+    _monthPlans
+      ..clear()
+      ..addEntries(snapshot.monthPlans.map((p) => MapEntry(p.id, p)));
+  }
+
+  @override
+  Future<List<MonthPlanModel>> getMonthPlans() async =>
+      List<MonthPlanModel>.unmodifiable(_monthPlans.values);
+
+  @override
+  Future<void> saveMonthPlan(MonthPlanModel plan) async {
+    _monthPlans[plan.id] = plan;
   }
 }
