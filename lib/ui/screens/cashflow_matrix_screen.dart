@@ -32,6 +32,7 @@ class CashflowMatrixScreen extends ConsumerWidget {
 
     final theme = Theme.of(context);
     final isWide = MediaQuery.sizeOf(context).width >= 820;
+    final isCompact = MediaQuery.sizeOf(context).width < _compactBreakpoint;
 
     return Scaffold(
       appBar: AppBar(
@@ -182,14 +183,25 @@ class CashflowMatrixScreen extends ConsumerWidget {
         ),
       ),
       floatingActionButton: matrixAsync.maybeWhen(
-        data: (vm) => FloatingActionButton.extended(
-          onPressed: () => showQuickTransactionForm(
-            context: context,
-            viewModel: vm,
-          ),
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Movimiento'),
-        ),
+        data: (vm) => isCompact
+            ? FloatingActionButton(
+                key: const ValueKey<String>('add_movement_fab'),
+                tooltip: 'Agregar movimiento',
+                onPressed: () => showQuickTransactionForm(
+                  context: context,
+                  viewModel: vm,
+                ),
+                child: const Icon(Icons.add_rounded),
+              )
+            : FloatingActionButton.extended(
+                key: const ValueKey<String>('add_movement_fab'),
+                onPressed: () => showQuickTransactionForm(
+                  context: context,
+                  viewModel: vm,
+                ),
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Movimiento'),
+              ),
         orElse: () => null,
       ),
       body: matrixAsync.when(
@@ -205,39 +217,182 @@ class CashflowMatrixScreen extends ConsumerWidget {
             ),
           ),
         ),
-        data: (vm) => Column(
-          children: <Widget>[
-            _MonthSelectorHeader(
-              viewModel: vm,
-              onPrevious: () => ref
-                  .read(selectedMatrixMonthProvider.notifier)
-                  .previousMonth(),
-              onNext: () =>
-                  ref.read(selectedMatrixMonthProvider.notifier).nextMonth(),
-            ),
-            if (ref.watch(matrixValueModeProvider) != MatrixValueMode.projected)
-              _MonthPlanBar(viewModel: vm),
-            Expanded(
-              child: Padding(
-                padding: isWide
-                    ? const EdgeInsets.fromLTRB(14, 8, 14, 6)
-                    : EdgeInsets.zero,
-                child: Container(
-                  clipBehavior: Clip.antiAlias,
-                  decoration: isWide
-                      ? AppTheme.cardDecoration(radius: 16)
-                      : const BoxDecoration(
-                          color: AppTheme.surfaceCard,
-                          border: Border(
-                            top: BorderSide(color: AppTheme.borderSubtle),
-                          ),
-                        ),
-                  child: CashflowMatrixTable(viewModel: vm),
+        data: (vm) => _MatrixBody(
+          viewModel: vm,
+          isWide: isWide,
+          isCompact: isCompact,
+        ),
+      ),
+    );
+  }
+}
+
+/// Ancho por debajo del cual la pantalla usa el diseño compacto de móvil.
+const double _compactBreakpoint = 760;
+
+/// Cuerpo de la matriz. En móvil la cabecera de controles se oculta al
+/// desplazar la tabla hacia abajo (queda una franja con el mes) para dejar
+/// más filas visibles, y vuelve al regresar arriba o al tocar la franja.
+class _MatrixBody extends ConsumerStatefulWidget {
+  const _MatrixBody({
+    required this.viewModel,
+    required this.isWide,
+    required this.isCompact,
+  });
+
+  final MatrixViewModel viewModel;
+  final bool isWide;
+  final bool isCompact;
+
+  @override
+  ConsumerState<_MatrixBody> createState() => _MatrixBodyState();
+}
+
+class _MatrixBodyState extends ConsumerState<_MatrixBody> {
+  /// Desplazamiento vertical a partir del cual se oculta la cabecera.
+  static const double _hideAfterOffset = 24;
+
+  bool _controlsHidden = false;
+
+  bool _onScroll(ScrollUpdateNotification notification) {
+    if (!widget.isCompact || notification.metrics.axis != Axis.vertical) {
+      return false;
+    }
+    final pixels = notification.metrics.pixels;
+    final delta = notification.scrollDelta ?? 0;
+    if (!_controlsHidden && delta > 0 && pixels > _hideAfterOffset) {
+      setState(() => _controlsHidden = true);
+    } else if (_controlsHidden && pixels <= 0) {
+      setState(() => _controlsHidden = false);
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final vm = widget.viewModel;
+    final isWide = widget.isWide;
+    final isCompact = widget.isCompact;
+    final mode = ref.watch(matrixValueModeProvider);
+    final hideControls = isCompact && _controlsHidden;
+
+    return Column(
+      children: <Widget>[
+        AnimatedSize(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          alignment: Alignment.topCenter,
+          child: hideControls
+              ? _CollapsedControlsBar(
+                  viewModel: vm,
+                  mode: mode,
+                  onExpand: () => setState(() => _controlsHidden = false),
+                )
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    _MonthSelectorHeader(
+                      viewModel: vm,
+                      isCompact: isCompact,
+                      onPrevious: () => ref
+                          .read(selectedMatrixMonthProvider.notifier)
+                          .previousMonth(),
+                      onNext: () => ref
+                          .read(selectedMatrixMonthProvider.notifier)
+                          .nextMonth(),
+                    ),
+                    if (mode != MatrixValueMode.projected)
+                      _MonthPlanBar(viewModel: vm, isCompact: isCompact),
+                  ],
                 ),
+        ),
+        Expanded(
+          child: NotificationListener<ScrollUpdateNotification>(
+            onNotification: _onScroll,
+            child: Padding(
+              padding: isWide
+                  ? const EdgeInsets.fromLTRB(14, 8, 14, 6)
+                  : EdgeInsets.zero,
+              child: Container(
+                clipBehavior: Clip.antiAlias,
+                decoration: isWide
+                    ? AppTheme.cardDecoration(radius: 16)
+                    : const BoxDecoration(
+                        color: AppTheme.surfaceCard,
+                        border: Border(
+                          top: BorderSide(color: AppTheme.borderSubtle),
+                        ),
+                      ),
+                child: CashflowMatrixTable(viewModel: vm),
               ),
             ),
-            _LegendFooter(startDate: vm.settings.startDate),
-          ],
+          ),
+        ),
+        _LegendFooter(
+          startDate: vm.settings.startDate,
+          isCompact: isCompact,
+        ),
+      ],
+    );
+  }
+}
+
+/// Franja que queda en móvil cuando la cabecera de controles está oculta.
+class _CollapsedControlsBar extends StatelessWidget {
+  const _CollapsedControlsBar({
+    required this.viewModel,
+    required this.mode,
+    required this.onExpand,
+  });
+
+  final MatrixViewModel viewModel;
+  final MatrixValueMode mode;
+  final VoidCallback onExpand;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: AppTheme.surfaceCard,
+      child: InkWell(
+        key: const ValueKey<String>('show_matrix_controls'),
+        onTap: onExpand,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+          decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: AppTheme.borderSubtle)),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              Flexible(
+                child: Text(
+                  '${viewModel.month.title} · '
+                  '${_ValueModeBar.shortLabel(mode)}',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.textPrimary,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 6),
+              const Icon(
+                Icons.expand_more_rounded,
+                size: 20,
+                color: AppTheme.brandPrimary,
+              ),
+              const SizedBox(width: 2),
+              Text(
+                'Controles',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: AppTheme.brandPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -282,11 +437,13 @@ class _AppBarActionTile extends StatelessWidget {
 class _MonthSelectorHeader extends ConsumerWidget {
   const _MonthSelectorHeader({
     required this.viewModel,
+    required this.isCompact,
     required this.onPrevious,
     required this.onNext,
   });
 
   final MatrixViewModel viewModel;
+  final bool isCompact;
   final VoidCallback onPrevious;
   final VoidCallback onNext;
 
@@ -325,7 +482,6 @@ class _MonthSelectorHeader extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final isWide = MediaQuery.sizeOf(context).width >= 760;
     final collapsedNodes = ref.watch(collapsedNodesProvider);
     final activeLevel = _activeGroupingLevel(collapsedNodes);
 
@@ -348,7 +504,7 @@ class _MonthSelectorHeader extends ConsumerWidget {
           ),
           const SizedBox(width: 6),
           ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 148),
+            constraints: BoxConstraints(minWidth: isCompact ? 180 : 148),
             child: Text(
               viewModel.month.title,
               textAlign: TextAlign.center,
@@ -376,51 +532,83 @@ class _MonthSelectorHeader extends ConsumerWidget {
         viewModel.projectedEndOfMonthCents <
         viewModel.settings.lowBalanceThresholdCents;
 
-    final kpiChips = Wrap(
-      spacing: 10,
-      runSpacing: 8,
-      alignment: isWide ? WrapAlignment.end : WrapAlignment.center,
-      children: <Widget>[
-        _KpiPill(
-          icon: Icons.verified_outlined,
-          label: 'Saldo Real Hoy',
-          value: Money.format(viewModel.realBalanceTodayCents),
-          accentColor: isRealNeg ? AppTheme.expense : AppTheme.income,
-          softBg: isRealNeg ? AppTheme.expenseSoft : AppTheme.incomeSoft,
-        ),
-        _KpiPill(
-          icon: isProjAlert
-              ? Icons.warning_amber_rounded
-              : Icons.trending_up_rounded,
-          label: 'Proyectado Fin de Mes',
-          value: Money.format(viewModel.projectedEndOfMonthCents),
-          accentColor: isProjAlert ? AppTheme.expense : AppTheme.brandPrimary,
-          softBg: isProjAlert
-              ? AppTheme.expenseSoft
-              : const Color(0xFFEFF6FA),
-        ),
-      ],
+    final realPill = _KpiPill(
+      icon: Icons.verified_outlined,
+      label: isCompact ? 'Saldo real hoy' : 'Saldo Real Hoy',
+      value: Money.format(viewModel.realBalanceTodayCents),
+      accentColor: isRealNeg ? AppTheme.expense : AppTheme.income,
+      softBg: isRealNeg ? AppTheme.expenseSoft : AppTheme.incomeSoft,
+    );
+    final projectedPill = _KpiPill(
+      icon: isProjAlert
+          ? Icons.warning_amber_rounded
+          : Icons.trending_up_rounded,
+      label: isCompact ? 'Fin de mes (proy.)' : 'Proyectado Fin de Mes',
+      value: Money.format(viewModel.projectedEndOfMonthCents),
+      accentColor: isProjAlert ? AppTheme.expense : AppTheme.brandPrimary,
+      softBg: isProjAlert ? AppTheme.expenseSoft : const Color(0xFFEFF6FA),
     );
 
     final groupingBar = _GroupingLevelBar(
       activeLevel: activeLevel,
+      compact: isCompact,
       onSelectLevel: (level) => ref
           .read(collapsedNodesProvider.notifier)
           .applyGroupingLevel(level, viewModel),
     );
+    final valueModeBar = _ValueModeBar(
+      activeMode: ref.watch(matrixValueModeProvider),
+      compact: isCompact,
+      onSelect: (mode) =>
+          ref.read(matrixValueModeProvider.notifier).select(mode),
+    );
+
+    const headerDecoration = BoxDecoration(
+      color: AppTheme.surfaceCard,
+      border: Border(bottom: BorderSide(color: AppTheme.borderSubtle)),
+    );
+
+    if (isCompact) {
+      // Móvil: todo centrado y en el menor alto posible.
+      return Container(
+        width: double.infinity,
+        decoration: headerDecoration,
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            monthNavigation,
+            const SizedBox(height: 8),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 6,
+              runSpacing: 6,
+              children: <Widget>[groupingBar, valueModeBar],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: <Widget>[
+                Expanded(child: realPill),
+                const SizedBox(width: 8),
+                Expanded(child: projectedPill),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    final kpiChips = Wrap(
+      spacing: 10,
+      runSpacing: 8,
+      alignment: WrapAlignment.end,
+      children: <Widget>[realPill, projectedPill],
+    );
 
     return Container(
       width: double.infinity,
-      decoration: const BoxDecoration(
-        color: AppTheme.surfaceCard,
-        border: Border(
-          bottom: BorderSide(color: AppTheme.borderSubtle),
-        ),
-      ),
-      padding: EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: isWide ? 8 : 8,
-      ),
+      decoration: headerDecoration,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Wrap(
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -434,11 +622,7 @@ class _MonthSelectorHeader extends ConsumerWidget {
             children: <Widget>[
               monthNavigation,
               groupingBar,
-              _ValueModeBar(
-                activeMode: ref.watch(matrixValueModeProvider),
-                onSelect: (mode) =>
-                    ref.read(matrixValueModeProvider.notifier).select(mode),
-              ),
+              valueModeBar,
             ],
           ),
           kpiChips,
@@ -452,10 +636,14 @@ class _GroupingLevelBar extends StatelessWidget {
   const _GroupingLevelBar({
     required this.activeLevel,
     required this.onSelectLevel,
+    this.compact = false,
   });
 
   final int? activeLevel;
   final ValueChanged<int> onSelectLevel;
+
+  /// En móvil se oculta el texto "Agrupar:" (queda el ícono).
+  final bool compact;
 
   static const List<({int level, String label, String tooltip})> _options =
       <({int level, String label, String tooltip})>[
@@ -480,7 +668,7 @@ class _GroupingLevelBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 6, vertical: 4),
       decoration: BoxDecoration(
         color: AppTheme.surfaceSubtle,
         borderRadius: BorderRadius.circular(12),
@@ -492,7 +680,10 @@ class _GroupingLevelBar extends StatelessWidget {
         runSpacing: 4,
         children: <Widget>[
           Padding(
-            padding: const EdgeInsets.only(left: 4, right: 6),
+            padding: EdgeInsets.only(
+              left: compact ? 2 : 4,
+              right: compact ? 0 : 6,
+            ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
@@ -501,14 +692,16 @@ class _GroupingLevelBar extends StatelessWidget {
                   size: 14,
                   color: AppTheme.textSecondary,
                 ),
-                const SizedBox(width: 4),
-                Text(
-                  'Agrupar:',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: AppTheme.textSecondary,
-                    fontWeight: FontWeight.w700,
+                if (!compact) ...<Widget>[
+                  const SizedBox(width: 4),
+                  Text(
+                    'Agrupar:',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: AppTheme.textSecondary,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
@@ -521,9 +714,9 @@ class _GroupingLevelBar extends StatelessWidget {
                 borderRadius: BorderRadius.circular(8),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 140),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 5,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? 6 : 9,
+                    vertical: compact ? 6 : 5,
                   ),
                   decoration: BoxDecoration(
                     color: activeLevel == opt.level
@@ -551,12 +744,19 @@ class _GroupingLevelBar extends StatelessWidget {
 
 /// Selector Proyectado / Plan / Real / Diferencia de las filas de la matriz.
 class _ValueModeBar extends StatelessWidget {
-  const _ValueModeBar({required this.activeMode, required this.onSelect});
+  const _ValueModeBar({
+    required this.activeMode,
+    required this.onSelect,
+    this.compact = false,
+  });
 
   final MatrixValueMode activeMode;
   final ValueChanged<MatrixValueMode> onSelect;
 
-  static String _shortLabel(MatrixValueMode mode) => switch (mode) {
+  /// En móvil se oculta el texto "Ver:" (queda el ícono).
+  final bool compact;
+
+  static String shortLabel(MatrixValueMode mode) => switch (mode) {
     MatrixValueMode.projected => 'Proy.',
     MatrixValueMode.plan => 'Plan',
     MatrixValueMode.actual => 'Real',
@@ -576,7 +776,7 @@ class _ValueModeBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 6, vertical: 4),
       decoration: BoxDecoration(
         color: AppTheme.surfaceSubtle,
         borderRadius: BorderRadius.circular(12),
@@ -588,7 +788,10 @@ class _ValueModeBar extends StatelessWidget {
         runSpacing: 4,
         children: <Widget>[
           Padding(
-            padding: const EdgeInsets.only(left: 4, right: 6),
+            padding: EdgeInsets.only(
+              left: compact ? 2 : 4,
+              right: compact ? 0 : 6,
+            ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
@@ -597,14 +800,16 @@ class _ValueModeBar extends StatelessWidget {
                   size: 14,
                   color: AppTheme.textSecondary,
                 ),
-                const SizedBox(width: 4),
-                Text(
-                  'Ver:',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: AppTheme.textSecondary,
-                    fontWeight: FontWeight.w700,
+                if (!compact) ...<Widget>[
+                  const SizedBox(width: 4),
+                  Text(
+                    'Ver:',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: AppTheme.textSecondary,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
@@ -617,9 +822,9 @@ class _ValueModeBar extends StatelessWidget {
                 borderRadius: BorderRadius.circular(8),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 140),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 5,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? 6 : 9,
+                    vertical: compact ? 6 : 5,
                   ),
                   decoration: BoxDecoration(
                     color: activeMode == mode
@@ -628,7 +833,7 @@ class _ValueModeBar extends StatelessWidget {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    _shortLabel(mode),
+                    shortLabel(mode),
                     style: theme.textTheme.labelSmall?.copyWith(
                       fontWeight: FontWeight.w700,
                       color: activeMode == mode
@@ -647,9 +852,10 @@ class _ValueModeBar extends StatelessWidget {
 
 /// Franja con el estado del plan del mes y el botón para (volver a) fijarlo.
 class _MonthPlanBar extends ConsumerWidget {
-  const _MonthPlanBar({required this.viewModel});
+  const _MonthPlanBar({required this.viewModel, this.isCompact = false});
 
   final MatrixViewModel viewModel;
+  final bool isCompact;
 
   Future<void> _confirmAndCapture(BuildContext context, WidgetRef ref) async {
     final plan = viewModel.monthPlan;
@@ -703,8 +909,46 @@ class _MonthPlanBar extends ConsumerWidget {
         ? 'Este mes no tiene plan fijado.'
         : 'Plan fijado el ${WeekCalculator.formatShortDate(plan.capturedOn)}.';
     final hint = mode == MatrixValueMode.difference
-        ? ' Diferencia = Real − Plan, solo en semanas ya iniciadas.'
+        ? (isCompact
+              ? ' Dif. = Real − Plan.'
+              : ' Diferencia = Real − Plan, solo en semanas ya iniciadas.')
         : '';
+    final note = isCompact
+        ? ''
+        : ' El resumen superior sigue mostrando la proyección.';
+    final textStyle = theme.textTheme.labelSmall?.copyWith(
+      color: plan == null ? AppTheme.warning : AppTheme.textSecondary,
+      fontWeight: FontWeight.w600,
+    );
+    final captureButton = TextButton.icon(
+      key: const ValueKey<String>('capture_month_plan_button'),
+      onPressed: () => _confirmAndCapture(context, ref),
+      icon: const Icon(Icons.push_pin_outlined, size: 16),
+      label: Text(
+        plan == null
+            ? 'Fijar plan'
+            : (isCompact ? 'Volver a fijar' : 'Volver a fijar el plan'),
+      ),
+      style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+    );
+
+    if (isCompact) {
+      return Container(
+        key: const ValueKey<String>('month_plan_bar'),
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(16, 2, 8, 2),
+        decoration: const BoxDecoration(
+          color: Color(0xFFF5F8FB),
+          border: Border(bottom: BorderSide(color: AppTheme.borderSubtle)),
+        ),
+        child: Row(
+          children: <Widget>[
+            Expanded(child: Text('$status$hint', style: textStyle)),
+            captureButton,
+          ],
+        ),
+      );
+    }
 
     return Container(
       key: const ValueKey<String>('month_plan_bar'),
@@ -720,20 +964,8 @@ class _MonthPlanBar extends ConsumerWidget {
         spacing: 12,
         runSpacing: 4,
         children: <Widget>[
-          Text(
-            '$status$hint El resumen superior sigue mostrando la proyección.',
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: plan == null ? AppTheme.warning : AppTheme.textSecondary,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          TextButton.icon(
-            key: const ValueKey<String>('capture_month_plan_button'),
-            onPressed: () => _confirmAndCapture(context, ref),
-            icon: const Icon(Icons.push_pin_outlined, size: 16),
-            label: Text(plan == null ? 'Fijar plan' : 'Volver a fijar el plan'),
-            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-          ),
+          Text('$status$hint$note', style: textStyle),
+          captureButton,
         ],
       ),
     );
@@ -785,28 +1017,36 @@ class _KpiPill extends StatelessWidget {
             child: Icon(icon, size: 15, color: accentColor),
           ),
           const SizedBox(width: 9),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text(
-                label,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  fontSize: 10.5,
-                  color: AppTheme.textSecondary,
-                  fontWeight: FontWeight.w600,
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontSize: 10.5,
+                    color: AppTheme.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              Text(
-                value,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  color: accentColor,
-                  fontFeatures: AppTheme.tabularNumbers,
-                  letterSpacing: -0.2,
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    value,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: accentColor,
+                      fontFeatures: AppTheme.tabularNumbers,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -815,9 +1055,12 @@ class _KpiPill extends StatelessWidget {
 }
 
 class _LegendFooter extends StatelessWidget {
-  const _LegendFooter({required this.startDate});
+  const _LegendFooter({required this.startDate, this.isCompact = false});
 
   final DateTime startDate;
+
+  /// En móvil se omite la ayuda "Toca una celda…" para ganar espacio.
+  final bool isCompact;
 
   @override
   Widget build(BuildContext context) {
@@ -866,12 +1109,13 @@ class _LegendFooter extends StatelessWidget {
               fontWeight: FontWeight.w500,
             ),
           ),
-          Text(
-            'Toca una celda para ver detalle, confirmar o agregar',
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: AppTheme.textMuted,
+          if (!isCompact)
+            Text(
+              'Toca una celda para ver detalle, confirmar o agregar',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: AppTheme.textMuted,
+              ),
             ),
-          ),
         ],
       ),
     );
