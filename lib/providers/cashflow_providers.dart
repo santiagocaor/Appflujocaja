@@ -6,6 +6,7 @@ import '../models/app_settings_model.dart';
 import '../models/category_model.dart';
 import '../models/concept_model.dart';
 import '../models/macro_category_model.dart';
+import '../models/month_plan_model.dart';
 import '../models/recurrence_exception_model.dart';
 import '../models/recurring_rule_model.dart';
 import '../models/subcategory_model.dart';
@@ -14,6 +15,7 @@ import '../repositories/cash_flow_repository.dart';
 import '../repositories/in_memory_cash_flow_repository.dart';
 import '../services/balance_calculator.dart';
 import '../services/mock_seed_service.dart';
+import '../services/month_plan_service.dart';
 import '../services/recurrence_engine.dart';
 
 /// Par (año, mes) del "mes de la matriz" seleccionado.
@@ -148,7 +150,47 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
   @override
   Future<CashFlowSnapshot> build() async {
     final repo = ref.watch(cashFlowRepositoryProvider);
-    return repo.loadSnapshot();
+    final snapshot = await repo.loadSnapshot();
+    // La primera vez que se abre la app en un mes se fija su plan (foto de lo
+    // proyectado) para poder comparar después plan contra real.
+    final today = ref.read(todayProvider);
+    if (!MonthPlanService.needsAutoCapture(snapshot, today)) return snapshot;
+    final plan = MonthPlanService.capture(
+      snapshot: snapshot,
+      engine: ref.read(recurrenceEngineProvider),
+      year: today.year,
+      month: today.month,
+      capturedOn: today,
+    );
+    await repo.saveMonthPlan(plan);
+    return snapshot.copyWith(
+      monthPlans: List<MonthPlanModel>.unmodifiable(<MonthPlanModel>[
+        ...snapshot.monthPlans,
+        plan,
+      ]),
+    );
+  }
+
+  // --- Plan mensual (plan vs real) ---
+
+  /// Vuelve a fijar (o fija por primera vez) el plan del mes con los datos
+  /// actuales, reemplazando la foto anterior de ese mes.
+  Future<void> captureMonthPlan(int year, int month) async {
+    final repo = ref.read(cashFlowRepositoryProvider);
+    final current = state.valueOrNull ?? await repo.loadSnapshot();
+    final plan = MonthPlanService.capture(
+      snapshot: current,
+      engine: ref.read(recurrenceEngineProvider),
+      year: year,
+      month: month,
+      capturedOn: ref.read(todayProvider),
+    );
+    await repo.saveMonthPlan(plan);
+    state = AsyncData(
+      current.copyWith(
+        monthPlans: _upsertById(current.monthPlans, plan, (p) => p.id),
+      ),
+    );
   }
 
   // --- Movimientos únicos ---
@@ -812,6 +854,8 @@ class CashFlowDataNotifier extends AsyncNotifier<CashFlowSnapshot> {
       transactions: const <TransactionModel>[],
       recurringRules: const <RecurringRuleModel>[],
       recurrenceExceptions: const <RecurrenceExceptionModel>[],
+      // Los planes guardados describen movimientos que ya no existen.
+      monthPlans: const <MonthPlanModel>[],
     );
     await repo.replaceAll(cleared);
     state = AsyncData(cleared);
@@ -1027,6 +1071,173 @@ final cashFlowDataProvider =
       CashFlowDataNotifier.new,
     );
 
+/// Qué valores muestran las filas de Ingresos y Gastos de la matriz.
+enum MatrixValueMode {
+  /// Proyección vigente: todos los movimientos (proyectados y realizados).
+  projected,
+
+  /// Plan fijado del mes ([MonthPlanModel]).
+  plan,
+
+  /// Solo los movimientos marcados como Realizados.
+  actual,
+
+  /// Real − Plan, solo en los tramos que ya empezaron.
+  difference;
+
+  String get label => switch (this) {
+    MatrixValueMode.projected => 'Proyectado',
+    MatrixValueMode.plan => 'Plan',
+    MatrixValueMode.actual => 'Real',
+    MatrixValueMode.difference => 'Diferencia',
+  };
+}
+
+class MatrixValueModeNotifier extends Notifier<MatrixValueMode> {
+  @override
+  MatrixValueMode build() => MatrixValueMode.projected;
+
+  void select(MatrixValueMode mode) => state = mode;
+}
+
+final matrixValueModeProvider =
+    NotifierProvider<MatrixValueModeNotifier, MatrixValueMode>(
+      MatrixValueModeNotifier.new,
+    );
+
+/// Montos de las filas de Ingresos y Gastos de la matriz para un
+/// [MatrixValueMode], agregados en los 4 niveles y por sección.
+///
+/// Un tramo fuera de [includedWeekKeys] no tiene valor (en Diferencia, los
+/// tramos que todavía no empiezan) y no suma en los totales del mes.
+class MatrixModeValues {
+  const MatrixModeValues({
+    required this.includedWeekKeys,
+    required this.conceptWeek,
+    required this.subcategoryWeek,
+    required this.categoryWeek,
+    required this.macroCategoryWeek,
+    required this.conceptMonth,
+    required this.subcategoryMonth,
+    required this.categoryMonth,
+    required this.macroCategoryMonth,
+    required this.incomeWeek,
+    required this.expenseWeek,
+    required this.incomeMonth,
+    required this.expenseMonth,
+  });
+
+  final Set<String> includedWeekKeys;
+  final Map<String, Map<String, int>> conceptWeek;
+  final Map<String, Map<String, int>> subcategoryWeek;
+  final Map<String, Map<String, int>> categoryWeek;
+  final Map<String, Map<String, int>> macroCategoryWeek;
+  final Map<String, int> conceptMonth;
+  final Map<String, int> subcategoryMonth;
+  final Map<String, int> categoryMonth;
+  final Map<String, int> macroCategoryMonth;
+  final Map<String, int> incomeWeek;
+  final Map<String, int> expenseWeek;
+  final int incomeMonth;
+  final int expenseMonth;
+
+  bool includesWeek(String weekKey) => includedWeekKeys.contains(weekKey);
+
+  /// Agrega [valueOf] (por Concepto y tramo) siguiendo el árbol visible.
+  static MatrixModeValues aggregate({
+    required List<MacroCategoryGroup> incomeGroups,
+    required List<MacroCategoryGroup> expenseGroups,
+    required List<WeekRange> weeks,
+    required Set<String> includedWeekKeys,
+    required int Function(String conceptId, String weekKey) valueOf,
+  }) {
+    final conceptWeek = <String, Map<String, int>>{};
+    final subcategoryWeek = <String, Map<String, int>>{};
+    final categoryWeek = <String, Map<String, int>>{};
+    final macroCategoryWeek = <String, Map<String, int>>{};
+    final conceptMonth = <String, int>{};
+    final subcategoryMonth = <String, int>{};
+    final categoryMonth = <String, int>{};
+    final macroCategoryMonth = <String, int>{};
+    final sectionWeek = <bool, Map<String, int>>{
+      true: <String, int>{},
+      false: <String, int>{},
+    };
+    final sectionMonth = <bool, int>{true: 0, false: 0};
+
+    void add(Map<String, int> map, String key, int value) {
+      map[key] = (map[key] ?? 0) + value;
+    }
+
+    for (final (groups, isIncome) in <(List<MacroCategoryGroup>, bool)>[
+      (incomeGroups, true),
+      (expenseGroups, false),
+    ]) {
+      for (final macroGroup in groups) {
+        final macroId = macroGroup.macroCategory.id;
+        final macroWeek = macroCategoryWeek.putIfAbsent(
+          macroId,
+          () => <String, int>{},
+        );
+        macroCategoryMonth[macroId] = 0;
+        for (final catGroup in macroGroup.categories) {
+          final catId = catGroup.category.id;
+          final catWeek = categoryWeek.putIfAbsent(
+            catId,
+            () => <String, int>{},
+          );
+          categoryMonth[catId] = 0;
+          for (final subGroup in catGroup.subcategories) {
+            final subId = subGroup.subcategory.id;
+            final subWeek = subcategoryWeek.putIfAbsent(
+              subId,
+              () => <String, int>{},
+            );
+            subcategoryMonth[subId] = 0;
+            for (final concept in subGroup.concepts) {
+              final cWeek = conceptWeek.putIfAbsent(
+                concept.id,
+                () => <String, int>{},
+              );
+              conceptMonth[concept.id] = 0;
+              for (final week in weeks) {
+                if (!includedWeekKeys.contains(week.key)) continue;
+                final value = valueOf(concept.id, week.key);
+                add(cWeek, week.key, value);
+                add(subWeek, week.key, value);
+                add(catWeek, week.key, value);
+                add(macroWeek, week.key, value);
+                add(sectionWeek[isIncome]!, week.key, value);
+                add(conceptMonth, concept.id, value);
+                add(subcategoryMonth, subId, value);
+                add(categoryMonth, catId, value);
+                add(macroCategoryMonth, macroId, value);
+                sectionMonth[isIncome] = sectionMonth[isIncome]! + value;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    return MatrixModeValues(
+      includedWeekKeys: includedWeekKeys,
+      conceptWeek: conceptWeek,
+      subcategoryWeek: subcategoryWeek,
+      categoryWeek: categoryWeek,
+      macroCategoryWeek: macroCategoryWeek,
+      conceptMonth: conceptMonth,
+      subcategoryMonth: subcategoryMonth,
+      categoryMonth: categoryMonth,
+      macroCategoryMonth: macroCategoryMonth,
+      incomeWeek: sectionWeek[true]!,
+      expenseWeek: sectionWeek[false]!,
+      incomeMonth: sectionMonth[true]!,
+      expenseMonth: sectionMonth[false]!,
+    );
+  }
+}
+
 /// Datos calculados para una celda (Concepto + Semana o Transferencias + Semana).
 class MatrixCellData {
   const MatrixCellData({
@@ -1106,6 +1317,10 @@ class MatrixViewModel {
     required this.realBalanceTodayCents,
     required this.projectedEndOfMonthCents,
     required this.today,
+    required this.monthPlan,
+    required this.planValues,
+    required this.actualValues,
+    required this.differenceValues,
   });
 
   final MatrixMonth month;
@@ -1157,6 +1372,27 @@ class MatrixViewModel {
   final int realBalanceTodayCents;
   final int projectedEndOfMonthCents;
   final DateTime today;
+
+  /// Plan fijado del mes de la matriz (null si nunca se fijó).
+  final MonthPlanModel? monthPlan;
+
+  /// Plan fijado (todo el mes; ceros si no hay plan).
+  final MatrixModeValues planValues;
+
+  /// Solo movimientos Realizados (todo el mes).
+  final MatrixModeValues actualValues;
+
+  /// Real − Plan en los tramos que ya empezaron (`inicio <= hoy`).
+  final MatrixModeValues differenceValues;
+
+  /// Valores para [mode]; null en [MatrixValueMode.projected], que usa los
+  /// totales de siempre (con resaltado de presupuestos y proyectados).
+  MatrixModeValues? valuesFor(MatrixValueMode mode) => switch (mode) {
+    MatrixValueMode.projected => null,
+    MatrixValueMode.plan => planValues,
+    MatrixValueMode.actual => actualValues,
+    MatrixValueMode.difference => differenceValues,
+  };
 
   int get monthNetFlowCents => monthTotalIncomeCents - monthTotalExpenseCents;
 
@@ -1314,7 +1550,17 @@ final matrixViewModelProvider = Provider<AsyncValue<MatrixViewModel>>((ref) {
     // Un nodo (o descendiente de un ancestro archivado) solo se muestra si está
     // activamente vigente o si tiene movimientos visibles en el mes, para que
     // archivar un padre oculte su subárbol sin dejar montos "fantasma".
-    final conceptIdsWithVisibleTx = txByConceptWeek.keys.toSet();
+    final monthPlan = MonthPlanService.planFor(
+      snapshot.monthPlans,
+      selectedMonth.year,
+      selectedMonth.month,
+    );
+    // Un concepto planeado (aunque luego se archive o se borren sus
+    // movimientos) sigue visible para que su desviación no desaparezca.
+    final conceptIdsWithVisibleTx = <String>{
+      ...txByConceptWeek.keys,
+      ...?monthPlan?.conceptWeekCents.keys,
+    };
     final macroById = <String, MacroCategoryModel>{
       for (final m in snapshot.macroCategories) m.id: m,
     };
@@ -1525,6 +1771,35 @@ final matrixViewModelProvider = Provider<AsyncValue<MatrixViewModel>>((ref) {
       asOfDate: monthEndDate,
     );
 
+    final allWeekKeys = <String>{for (final w in weeks) w.key};
+    final startedWeekKeys = <String>{
+      for (final w in weeks)
+        if (WeekCalculator.compareDates(w.start, today) <= 0) w.key,
+    };
+    int actualCents(String conceptId, String weekKey) {
+      final cell = conceptCells[conceptId]?[weekKey];
+      if (cell == null) return 0;
+      var total = 0;
+      for (final tx in cell.transactions) {
+        if (tx.isActual) total += tx.amountCents;
+      }
+      return total;
+    }
+
+    int planCents(String conceptId, String weekKey) =>
+        monthPlan?.centsFor(conceptId, weekKey) ?? 0;
+
+    MatrixModeValues aggregate(
+      Set<String> included,
+      int Function(String conceptId, String weekKey) valueOf,
+    ) => MatrixModeValues.aggregate(
+      incomeGroups: incomeGroups,
+      expenseGroups: expenseGroups,
+      weeks: weeks,
+      includedWeekKeys: included,
+      valueOf: valueOf,
+    );
+
     return MatrixViewModel(
       month: selectedMonth,
       weeks: weeks,
@@ -1557,6 +1832,14 @@ final matrixViewModelProvider = Provider<AsyncValue<MatrixViewModel>>((ref) {
       realBalanceTodayCents: realBalanceToday,
       projectedEndOfMonthCents: projectedEndOfMonth,
       today: today,
+      monthPlan: monthPlan,
+      planValues: aggregate(allWeekKeys, planCents),
+      actualValues: aggregate(allWeekKeys, actualCents),
+      differenceValues: aggregate(
+        startedWeekKeys,
+        (conceptId, weekKey) =>
+            actualCents(conceptId, weekKey) - planCents(conceptId, weekKey),
+      ),
     );
   });
 });

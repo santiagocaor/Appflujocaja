@@ -115,6 +115,8 @@ class DashboardScreen extends ConsumerWidget {
                               },
                             ),
                             const SizedBox(height: 18),
+                            const _PlanVsActualCard(),
+                            const SizedBox(height: 18),
                             _BalanceTrendChartCard(viewModel: vm),
                             const SizedBox(height: 18),
                             if (isWide)
@@ -1727,6 +1729,242 @@ class _ChartLegendDot extends StatelessWidget {
               fontWeight: FontWeight.w700,
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Plan fijado contra lo realizado en las semanas ya iniciadas del mes: por
+/// Macro-categoría y con los conceptos que más se desvían.
+class _PlanVsActualCard extends ConsumerWidget {
+  const _PlanVsActualCard();
+
+  static Color _differenceColor(int cents, bool favorable) {
+    if (cents == 0) return AppTheme.textMuted;
+    return favorable ? AppTheme.income : AppTheme.expense;
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final data = ref.watch(planVsActualProvider).valueOrNull;
+    if (data == null) return const SizedBox.shrink();
+    final plan = data.plan;
+
+    final String subtitle;
+    if (plan == null) {
+      subtitle =
+          'Este mes no tiene plan fijado. Fíjalo en la matriz con '
+          '"Ver: Plan".';
+    } else if (data.startedWeekCount == 0) {
+      subtitle =
+          'Plan fijado el ${WeekCalculator.formatShortDate(plan.capturedOn)}. '
+          'El mes aún no empieza.';
+    } else {
+      subtitle =
+          'Plan fijado el ${WeekCalculator.formatShortDate(plan.capturedOn)} · '
+          'Compara ${data.startedWeekCount} de ${data.weekCount} semanas '
+          '(las ya iniciadas).';
+    }
+
+    final labelStyle = theme.textTheme.labelSmall?.copyWith(
+      color: AppTheme.textMuted,
+      fontWeight: FontWeight.w700,
+    );
+    final amountStyle = theme.textTheme.bodySmall?.copyWith(
+      fontWeight: FontWeight.w600,
+      fontFeatures: AppTheme.tabularNumbers,
+    );
+
+    Widget amountCell(String text, {TextStyle? style}) => Expanded(
+      flex: 3,
+      child: Text(
+        text,
+        textAlign: TextAlign.right,
+        style: style ?? amountStyle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+
+    return Container(
+      key: const ValueKey<String>('plan_vs_actual_card'),
+      decoration: AppTheme.cardDecoration(radius: 16),
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: AppTheme.brandPrimary.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const Icon(
+                  Icons.compare_arrows_rounded,
+                  color: AppTheme.brandPrimary,
+                  size: 18,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'Plan vs real',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(subtitle, style: theme.textTheme.bodySmall),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (plan != null && data.startedWeekCount > 0) ...<Widget>[
+            const SizedBox(height: 14),
+            const Divider(height: 1),
+            const SizedBox(height: 10),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  flex: 5,
+                  child: Text('Macro-categoría', style: labelStyle),
+                ),
+                amountCell('Plan', style: labelStyle),
+                amountCell('Real', style: labelStyle),
+                amountCell('Diferencia', style: labelStyle),
+              ],
+            ),
+            const SizedBox(height: 6),
+            if (data.macroRows.isEmpty)
+              Text(
+                'Sin movimientos planeados ni realizados.',
+                style: theme.textTheme.bodySmall,
+              ),
+            for (final row in data.macroRows)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      flex: 5,
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            CategoryIcons.fromCodePoint(
+                              row.macroCategory.iconCodePoint,
+                            ),
+                            size: 15,
+                            color: Color(row.macroCategory.colorValue),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              row.macroCategory.name,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    amountCell(Money.format(row.planToDateCents)),
+                    amountCell(Money.format(row.actualToDateCents)),
+                    amountCell(
+                      Money.format(row.differenceCents, showPlusSign: true),
+                      style: amountStyle?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: _differenceColor(
+                          row.differenceCents,
+                          row.isFavorable,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 12),
+            const Divider(height: 1),
+            const SizedBox(height: 10),
+            Text(
+              'Mayores desviaciones',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 6),
+            if (data.topDeviations.isEmpty)
+              Text(
+                'Sin desviaciones en lo que va del mes.',
+                style: theme.textTheme.bodySmall,
+              ),
+            for (final item in data.topDeviations)
+              Padding(
+                key: ValueKey<String>('deviation_${item.concept.id}'),
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
+                  children: <Widget>[
+                    Icon(
+                      item.differenceCents > 0
+                          ? Icons.arrow_upward_rounded
+                          : Icons.arrow_downward_rounded,
+                      size: 15,
+                      color: _differenceColor(
+                        item.differenceCents,
+                        item.isFavorable,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            item.concept.name,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            '${item.macroCategory.name} · Plan '
+                            '${Money.format(item.planToDateCents)} · Real '
+                            '${Money.format(item.actualToDateCents)}',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: AppTheme.textMuted,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      Money.format(item.differenceCents, showPlusSign: true),
+                      style: amountStyle?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: _differenceColor(
+                          item.differenceCents,
+                          item.isFavorable,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
         ],
       ),
     );

@@ -3,6 +3,7 @@ import '../models/app_settings_model.dart';
 import '../models/category_model.dart';
 import '../models/concept_model.dart';
 import '../models/macro_category_model.dart';
+import '../models/month_plan_model.dart';
 import '../models/recurrence_exception_model.dart';
 import '../models/recurring_rule_model.dart';
 import '../models/subcategory_model.dart';
@@ -20,6 +21,7 @@ class CashFlowSnapshot {
     required this.transactions,
     required this.recurringRules,
     required this.recurrenceExceptions,
+    this.monthPlans = const <MonthPlanModel>[],
   });
 
   final AppSettingsModel settings;
@@ -32,6 +34,9 @@ class CashFlowSnapshot {
   final List<RecurringRuleModel> recurringRules;
   final List<RecurrenceExceptionModel> recurrenceExceptions;
 
+  /// Fotos del plan mensual (una por mes como máximo) para comparar plan vs real.
+  final List<MonthPlanModel> monthPlans;
+
   CashFlowSnapshot copyWith({
     AppSettingsModel? settings,
     List<AccountModel>? accounts,
@@ -42,6 +47,7 @@ class CashFlowSnapshot {
     List<TransactionModel>? transactions,
     List<RecurringRuleModel>? recurringRules,
     List<RecurrenceExceptionModel>? recurrenceExceptions,
+    List<MonthPlanModel>? monthPlans,
   }) {
     return CashFlowSnapshot(
       settings: settings ?? this.settings,
@@ -53,6 +59,7 @@ class CashFlowSnapshot {
       transactions: transactions ?? this.transactions,
       recurringRules: recurringRules ?? this.recurringRules,
       recurrenceExceptions: recurrenceExceptions ?? this.recurrenceExceptions,
+      monthPlans: monthPlans ?? this.monthPlans,
     );
   }
 }
@@ -99,6 +106,11 @@ abstract class CashFlowRepository {
   Future<List<RecurrenceExceptionModel>> getRecurrenceExceptions();
   Future<void> saveRecurrenceException(RecurrenceExceptionModel exception);
   Future<void> deleteRecurrenceException(String id);
+
+  Future<List<MonthPlanModel>> getMonthPlans();
+
+  /// Guarda (o reemplaza, por mes) la foto del plan mensual.
+  Future<void> saveMonthPlan(MonthPlanModel plan);
 
   Future<void> replaceAll(CashFlowSnapshot snapshot);
 }

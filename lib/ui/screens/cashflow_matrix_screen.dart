@@ -215,6 +215,8 @@ class CashflowMatrixScreen extends ConsumerWidget {
               onNext: () =>
                   ref.read(selectedMatrixMonthProvider.notifier).nextMonth(),
             ),
+            if (ref.watch(matrixValueModeProvider) != MatrixValueMode.projected)
+              _MonthPlanBar(viewModel: vm),
             Expanded(
               child: Padding(
                 padding: isWide
@@ -437,7 +439,15 @@ class _MonthSelectorHeader extends ConsumerWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 10,
             runSpacing: 8,
-            children: <Widget>[monthNavigation, groupingBar],
+            children: <Widget>[
+              monthNavigation,
+              groupingBar,
+              _ValueModeBar(
+                activeMode: ref.watch(matrixValueModeProvider),
+                onSelect: (mode) =>
+                    ref.read(matrixValueModeProvider.notifier).select(mode),
+              ),
+            ],
           ),
           kpiChips,
         ],
@@ -546,6 +556,197 @@ class _GroupingLevelBar extends StatelessWidget {
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Selector Proyectado / Plan / Real / Diferencia de las filas de la matriz.
+class _ValueModeBar extends StatelessWidget {
+  const _ValueModeBar({required this.activeMode, required this.onSelect});
+
+  final MatrixValueMode activeMode;
+  final ValueChanged<MatrixValueMode> onSelect;
+
+  static String _shortLabel(MatrixValueMode mode) => switch (mode) {
+    MatrixValueMode.projected => 'Proy.',
+    MatrixValueMode.plan => 'Plan',
+    MatrixValueMode.actual => 'Real',
+    MatrixValueMode.difference => 'Dif.',
+  };
+
+  static String _tooltip(MatrixValueMode mode) => switch (mode) {
+    MatrixValueMode.projected =>
+      'Proyección vigente: movimientos proyectados y realizados',
+    MatrixValueMode.plan => 'Plan fijado del mes',
+    MatrixValueMode.actual => 'Solo movimientos marcados como Realizados',
+    MatrixValueMode.difference =>
+      'Real − Plan en las semanas que ya empezaron',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceSubtle,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.borderSubtle),
+      ),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 2,
+        runSpacing: 4,
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.only(left: 4, right: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                const Icon(
+                  Icons.compare_arrows_rounded,
+                  size: 14,
+                  color: AppTheme.textSecondary,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  'Ver:',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: AppTheme.textSecondary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          for (final mode in MatrixValueMode.values)
+            Tooltip(
+              message: _tooltip(mode),
+              child: InkWell(
+                key: ValueKey<String>('value_mode_${mode.name}'),
+                onTap: () => onSelect(mode),
+                borderRadius: BorderRadius.circular(8),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: activeMode == mode
+                        ? AppTheme.brandPrimary
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    _shortLabel(mode),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: activeMode == mode
+                          ? Colors.white
+                          : AppTheme.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Franja con el estado del plan del mes y el botón para (volver a) fijarlo.
+class _MonthPlanBar extends ConsumerWidget {
+  const _MonthPlanBar({required this.viewModel});
+
+  final MatrixViewModel viewModel;
+
+  Future<void> _confirmAndCapture(BuildContext context, WidgetRef ref) async {
+    final plan = viewModel.monthPlan;
+    final monthTitle = viewModel.month.title;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          plan == null ? 'Fijar plan de $monthTitle' : 'Volver a fijar el plan',
+        ),
+        content: Text(
+          plan == null
+              ? 'Se guardará como plan de $monthTitle lo que hoy muestra la '
+                    'proyección de ese mes.'
+              : 'El plan fijado el '
+                    '${WeekCalculator.formatShortDate(plan.capturedOn)} se '
+                    'reemplazará por lo que hoy muestra la proyección de '
+                    '$monthTitle. Las diferencias se calcularán contra el '
+                    'plan nuevo.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            key: const ValueKey<String>('confirm_capture_month_plan'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Fijar plan'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await ref
+        .read(cashFlowDataProvider.notifier)
+        .captureMonthPlan(viewModel.month.year, viewModel.month.month);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Plan de $monthTitle fijado.')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final plan = viewModel.monthPlan;
+    final mode = ref.watch(matrixValueModeProvider);
+    final status = plan == null
+        ? 'Este mes no tiene plan fijado.'
+        : 'Plan fijado el ${WeekCalculator.formatShortDate(plan.capturedOn)}.';
+    final hint = mode == MatrixValueMode.difference
+        ? ' Diferencia = Real − Plan, solo en semanas ya iniciadas.'
+        : '';
+
+    return Container(
+      key: const ValueKey<String>('month_plan_bar'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      decoration: const BoxDecoration(
+        color: Color(0xFFF5F8FB),
+        border: Border(bottom: BorderSide(color: AppTheme.borderSubtle)),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        runSpacing: 4,
+        children: <Widget>[
+          Text(
+            '$status$hint El resumen superior sigue mostrando la proyección.',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: plan == null ? AppTheme.warning : AppTheme.textSecondary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          TextButton.icon(
+            key: const ValueKey<String>('capture_month_plan_button'),
+            onPressed: () => _confirmAndCapture(context, ref),
+            icon: const Icon(Icons.push_pin_outlined, size: 16),
+            label: Text(plan == null ? 'Fijar plan' : 'Volver a fijar el plan'),
+            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+          ),
         ],
       ),
     );

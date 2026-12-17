@@ -7,6 +7,7 @@ import 'package:two_dimensional_scrollables/two_dimensional_scrollables.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/category_icons.dart';
 import '../../core/utils/money.dart';
+import '../../core/utils/week_calculator.dart';
 import '../../models/category_model.dart';
 import '../../models/concept_model.dart';
 import '../../models/macro_category_model.dart';
@@ -161,6 +162,8 @@ class CashflowMatrixTable extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final collapsedNodes = ref.watch(collapsedNodesProvider);
+    final valueMode = ref.watch(matrixValueModeProvider);
+    final modeValues = viewModel.valuesFor(valueMode);
     final rows = _buildRowSpecs(collapsedNodes);
     final weeks = viewModel.weeks;
     final columnCount = 1 + weeks.length + 1;
@@ -264,6 +267,8 @@ class CashflowMatrixTable extends ConsumerWidget {
                 colIndex: col,
                 totalColIndex: columnCount - 1,
                 collapsedNodes: collapsedNodes,
+                valueMode: valueMode,
+                modeValues: modeValues,
               ),
             );
           },
@@ -279,7 +284,10 @@ class CashflowMatrixTable extends ConsumerWidget {
     required int colIndex,
     required int totalColIndex,
     required Set<String> collapsedNodes,
+    required MatrixValueMode valueMode,
+    required MatrixModeValues? modeValues,
   }) {
+    final isDifference = valueMode == MatrixValueMode.difference;
     final theme = Theme.of(context);
     final isLeft = colIndex == 0;
     final isTotalCol = colIndex == totalColIndex;
@@ -463,6 +471,21 @@ class CashflowMatrixTable extends ConsumerWidget {
         );
       }
 
+      final mv = modeValues;
+      final modeText = mv == null
+          ? null
+          : _modeText(
+              isTotalCol
+                  ? (isIncome ? mv.incomeMonth : mv.expenseMonth)
+                  : (mv.includesWeek(week!.key)
+                        ? ((isIncome ? mv.incomeWeek : mv.expenseWeek)[week
+                                  .key] ??
+                              0)
+                        : null),
+              isIncome: isIncome,
+              isDifference: isDifference,
+            );
+
       final int amount;
       if (isTotalCol) {
         amount = isIncome
@@ -482,10 +505,12 @@ class CashflowMatrixTable extends ConsumerWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12),
         alignment: Alignment.centerRight,
         child: Text(
-          Money.format(amount, emptyIfZero: true),
+          modeText?.text ?? Money.format(amount, emptyIfZero: true),
           style: theme.textTheme.bodySmall?.copyWith(
             fontWeight: FontWeight.w800,
-            color: amount == 0 ? AppTheme.textMuted : sectionColor,
+            color:
+                modeText?.color ??
+                (amount == 0 ? AppTheme.textMuted : sectionColor),
             fontFeatures: AppTheme.tabularNumbers,
           ),
           maxLines: 1,
@@ -556,6 +581,20 @@ class CashflowMatrixTable extends ConsumerWidget {
       final amount = isTotalCol
           ? (viewModel.macroCategoryMonthTotals[macro.id] ?? 0)
           : viewModel.totalForMacroCategoryWeek(macro.id, week!.key);
+      final mv = modeValues;
+      final modeText = mv == null
+          ? null
+          : _modeText(
+              _modeLookup(
+                mv,
+                mv.macroCategoryWeek,
+                mv.macroCategoryMonth,
+                macro.id,
+                week,
+              ),
+              isIncome: macro.type == MacroCategoryType.income,
+              isDifference: isDifference,
+            );
 
       return Container(
         color: isTotalCol
@@ -566,10 +605,12 @@ class CashflowMatrixTable extends ConsumerWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12),
         alignment: Alignment.centerRight,
         child: Text(
-          Money.format(amount, emptyIfZero: true),
+          modeText?.text ?? Money.format(amount, emptyIfZero: true),
           style: theme.textTheme.bodySmall?.copyWith(
             fontWeight: FontWeight.w700,
-            color: amount == 0 ? AppTheme.textMuted : AppTheme.textPrimary,
+            color:
+                modeText?.color ??
+                (amount == 0 ? AppTheme.textMuted : AppTheme.textPrimary),
             fontFeatures: AppTheme.tabularNumbers,
           ),
           maxLines: 1,
@@ -636,6 +677,14 @@ class CashflowMatrixTable extends ConsumerWidget {
       final amount = isTotalCol
           ? (viewModel.categoryMonthTotals[cat.id] ?? 0)
           : viewModel.totalForCategoryWeek(cat.id, week!.key);
+      final mv = modeValues;
+      final modeText = mv == null
+          ? null
+          : _modeText(
+              _modeLookup(mv, mv.categoryWeek, mv.categoryMonth, cat.id, week),
+              isIncome: macro.type == MacroCategoryType.income,
+              isDifference: isDifference,
+            );
 
       return Container(
         color: isTotalCol
@@ -646,10 +695,12 @@ class CashflowMatrixTable extends ConsumerWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12),
         alignment: Alignment.centerRight,
         child: Text(
-          Money.format(amount, emptyIfZero: true),
+          modeText?.text ?? Money.format(amount, emptyIfZero: true),
           style: theme.textTheme.bodySmall?.copyWith(
             fontWeight: FontWeight.w600,
-            color: amount == 0 ? AppTheme.textMuted : AppTheme.textPrimary,
+            color:
+                modeText?.color ??
+                (amount == 0 ? AppTheme.textMuted : AppTheme.textPrimary),
             fontFeatures: AppTheme.tabularNumbers,
           ),
           maxLines: 1,
@@ -715,6 +766,20 @@ class CashflowMatrixTable extends ConsumerWidget {
       final amount = isTotalCol
           ? (viewModel.subcategoryMonthTotals[sub.id] ?? 0)
           : viewModel.totalForSubcategoryWeek(sub.id, week!.key);
+      final mv = modeValues;
+      final modeText = mv == null
+          ? null
+          : _modeText(
+              _modeLookup(
+                mv,
+                mv.subcategoryWeek,
+                mv.subcategoryMonth,
+                sub.id,
+                week,
+              ),
+              isIncome: macro.type == MacroCategoryType.income,
+              isDifference: isDifference,
+            );
 
       return Container(
         color: isTotalCol
@@ -725,10 +790,12 @@ class CashflowMatrixTable extends ConsumerWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12),
         alignment: Alignment.centerRight,
         child: Text(
-          Money.format(amount, emptyIfZero: true),
+          modeText?.text ?? Money.format(amount, emptyIfZero: true),
           style: theme.textTheme.bodySmall?.copyWith(
             fontWeight: FontWeight.w600,
-            color: amount == 0 ? AppTheme.textMuted : AppTheme.textSecondary,
+            color:
+                modeText?.color ??
+                (amount == 0 ? AppTheme.textMuted : AppTheme.textSecondary),
             fontFeatures: AppTheme.tabularNumbers,
           ),
           maxLines: 1,
@@ -743,7 +810,23 @@ class CashflowMatrixTable extends ConsumerWidget {
       final cat = spec.category;
       final sub = spec.subcategory!;
       final concept = spec.concept!;
-      final overMonthlyBudget = viewModel.isConceptOverMonthlyBudget(concept);
+      final mv = modeValues;
+      // Los avisos de presupuesto y de proyectados solo aplican a la proyección.
+      final overMonthlyBudget =
+          mv == null && viewModel.isConceptOverMonthlyBudget(concept);
+      final modeText = mv == null
+          ? null
+          : _modeText(
+              _modeLookup(
+                mv,
+                mv.conceptWeek,
+                mv.conceptMonth,
+                concept.id,
+                week,
+              ),
+              isIncome: macro.type == MacroCategoryType.income,
+              isDifference: isDifference,
+            );
 
       if (isLeft) {
         return Container(
@@ -802,13 +885,17 @@ class CashflowMatrixTable extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           alignment: Alignment.centerRight,
           child: Text(
-            Money.format(total, emptyIfZero: true),
+            modeText?.text ?? Money.format(total, emptyIfZero: true),
             style: theme.textTheme.bodySmall?.copyWith(
               fontWeight: FontWeight.w600,
               fontFeatures: AppTheme.tabularNumbers,
-              color: overMonthlyBudget
-                  ? const Color(0xFFB45309)
-                  : (total == 0 ? AppTheme.textMuted : AppTheme.textPrimary),
+              color:
+                  modeText?.color ??
+                  (overMonthlyBudget
+                      ? const Color(0xFFB45309)
+                      : (total == 0
+                            ? AppTheme.textMuted
+                            : AppTheme.textPrimary)),
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -818,10 +905,9 @@ class CashflowMatrixTable extends ConsumerWidget {
 
       final w = week!;
       final cellData = viewModel.cellForConcept(concept.id, w.key);
-      final overWeeklyBudget = viewModel.isConceptOverWeeklyBudget(
-        concept,
-        w.key,
-      );
+      final overWeeklyBudget =
+          mv == null && viewModel.isConceptOverWeeklyBudget(concept, w.key);
+      final showProjectionMarks = mv == null;
       final isBeforeStart = viewModel.isWeekBeforeStart(w);
 
       final Color bgColor;
@@ -853,7 +939,7 @@ class CashflowMatrixTable extends ConsumerWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: <Widget>[
-                if (cellData.hasOverdueProjected)
+                if (showProjectionMarks && cellData.hasOverdueProjected)
                   const Padding(
                     padding: EdgeInsets.only(right: 4),
                     child: Tooltip(
@@ -865,7 +951,9 @@ class CashflowMatrixTable extends ConsumerWidget {
                       ),
                     ),
                   )
-                else if (cellData.hasProjected && cellData.totalCents > 0)
+                else if (showProjectionMarks &&
+                    cellData.hasProjected &&
+                    cellData.totalCents > 0)
                   Container(
                     width: 5,
                     height: 5,
@@ -879,20 +967,26 @@ class CashflowMatrixTable extends ConsumerWidget {
                   child: Text(
                     isBeforeStart
                         ? '·'
-                        : Money.format(cellData.totalCents, emptyIfZero: true),
+                        : (modeText?.text ??
+                              Money.format(
+                                cellData.totalCents,
+                                emptyIfZero: true,
+                              )),
                     style: theme.textTheme.bodySmall?.copyWith(
-                      fontStyle: cellData.hasProjected
+                      fontStyle: showProjectionMarks && cellData.hasProjected
                           ? FontStyle.italic
                           : FontStyle.normal,
                       fontWeight: cellData.totalCents > 0
                           ? FontWeight.w500
                           : FontWeight.w400,
                       fontFeatures: AppTheme.tabularNumbers,
-                      color: overWeeklyBudget
-                          ? const Color(0xFFB45309)
-                          : (cellData.totalCents == 0
-                                ? AppTheme.textMuted.withValues(alpha: 0.65)
-                                : AppTheme.textPrimary),
+                      color:
+                          modeText?.color ??
+                          (overWeeklyBudget
+                              ? const Color(0xFFB45309)
+                              : (cellData.totalCents == 0
+                                    ? AppTheme.textMuted.withValues(alpha: 0.65)
+                                    : AppTheme.textPrimary)),
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -1016,6 +1110,43 @@ class CashflowMatrixTable extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+
+  /// Valor de un nodo en un modo distinto de Proyectado: el total del mes en
+  /// la columna Total Mes ([week] null), o null si el tramo no tiene valor en
+  /// ese modo (en Diferencia, semanas que todavía no empiezan).
+  static int? _modeLookup(
+    MatrixModeValues values,
+    Map<String, Map<String, int>> weekMap,
+    Map<String, int> monthMap,
+    String id,
+    WeekRange? week,
+  ) {
+    if (week == null) return monthMap[id] ?? 0;
+    if (!values.includesWeek(week.key)) return null;
+    return weekMap[id]?[week.key] ?? 0;
+  }
+
+  /// Texto y color de un monto en los modos Plan / Real / Diferencia. Color
+  /// null = el habitual de la fila. En Diferencia, verde si favorece al flujo
+  /// (más ingreso o menos gasto que lo planeado) y rojo si lo perjudica.
+  static ({String text, Color? color}) _modeText(
+    int? cents, {
+    required bool isIncome,
+    required bool isDifference,
+  }) {
+    if (cents == null) return (text: '·', color: AppTheme.textMuted);
+    if (!isDifference || cents == 0) {
+      return (
+        text: Money.format(cents, emptyIfZero: true),
+        color: cents == 0 ? AppTheme.textMuted : null,
+      );
+    }
+    final favorable = isIncome ? cents > 0 : cents < 0;
+    return (
+      text: Money.format(cents, showPlusSign: true),
+      color: favorable ? AppTheme.income : AppTheme.expense,
     );
   }
 

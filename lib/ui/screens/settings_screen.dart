@@ -1582,7 +1582,7 @@ class _ImportBackupDialogState extends State<_ImportBackupDialog> {
                 style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
                 decoration: const InputDecoration(
                   labelText: 'Contenido JSON del respaldo',
-                  hintText: '{ "app": "app_flujocaja", "schemaVersion": 3, ... }',
+                  hintText: '{ "app": "app_flujocaja", "schemaVersion": 4, ... }',
                   border: OutlineInputBorder(),
                   alignLabelWithHint: true,
                 ),

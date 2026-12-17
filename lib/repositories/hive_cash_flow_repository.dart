@@ -9,6 +9,7 @@ import '../models/app_settings_model.dart';
 import '../models/category_model.dart';
 import '../models/concept_model.dart';
 import '../models/macro_category_model.dart';
+import '../models/month_plan_model.dart';
 import '../models/recurrence_exception_model.dart';
 import '../models/recurring_rule_model.dart';
 import '../models/subcategory_model.dart';
@@ -38,6 +39,7 @@ class HiveCashFlowRepository implements CashFlowRepository {
     required Box<String> transactionsBox,
     required Box<String> recurringRulesBox,
     required Box<String> recurrenceExceptionsBox,
+    required Box<String> monthPlansBox,
     required Box<String> pendingReplaceBox,
   }) : _settingsBox = settingsBox,
        _accountsBox = accountsBox,
@@ -48,9 +50,15 @@ class HiveCashFlowRepository implements CashFlowRepository {
        _transactionsBox = transactionsBox,
        _recurringRulesBox = recurringRulesBox,
        _recurrenceExceptionsBox = recurrenceExceptionsBox,
+       _monthPlansBox = monthPlansBox,
        _pendingReplaceBox = pendingReplaceBox;
 
   static const String _settingsKey = 'app_settings';
+
+  static const String _schemaVersionKey = 'schema_version';
+
+  /// v4 agrega la caja `month_plans` (vacía al migrar desde v3).
+  static const String _currentSchemaVersion = '4';
 
   /// Clave del registro de reemplazo pendiente (ver [replaceAll]).
   static const String _pendingReplaceKey = 'pending_snapshot';
@@ -64,6 +72,7 @@ class HiveCashFlowRepository implements CashFlowRepository {
   final Box<String> _transactionsBox;
   final Box<String> _recurringRulesBox;
   final Box<String> _recurrenceExceptionsBox;
+  final Box<String> _monthPlansBox;
 
   /// Guarda la instantánea completa mientras [replaceAll] reescribe las cajas,
   /// para poder terminar el reemplazo si la app se cierra a mitad.
@@ -92,6 +101,9 @@ class HiveCashFlowRepository implements CashFlowRepository {
     final recurrenceExceptionsBox = await Hive.openBox<String>(
       '${boxPrefix}recurrence_exceptions',
     );
+    final monthPlansBox = await Hive.openBox<String>(
+      '${boxPrefix}month_plans',
+    );
     final pendingReplaceBox = await Hive.openBox<String>(
       '${boxPrefix}pending_replace',
     );
@@ -106,6 +118,7 @@ class HiveCashFlowRepository implements CashFlowRepository {
       transactionsBox: transactionsBox,
       recurringRulesBox: recurringRulesBox,
       recurrenceExceptionsBox: recurrenceExceptionsBox,
+      monthPlansBox: monthPlansBox,
       pendingReplaceBox: pendingReplaceBox,
     );
 
@@ -115,13 +128,10 @@ class HiveCashFlowRepository implements CashFlowRepository {
     // de los datos del usuario.
     await repo._resumePendingReplace();
 
-    const schemaVersionKey = 'schema_version';
-    const currentSchemaVersion = '3';
-
     if (!settingsBox.containsKey(_settingsKey)) {
       final seed = (seedDataBuilder ?? MockSeedService.createSeedData)();
       await repo.replaceAll(seed);
-    } else if (settingsBox.get(schemaVersionKey) != currentSchemaVersion) {
+    } else if (settingsBox.get(_schemaVersionKey) != _currentSchemaVersion) {
       final hasLegacyV1Categories = _boxHasLegacyV1Categories(categoriesBox);
       if (hasLegacyV1Categories &&
           macroCategoriesBox.isEmpty &&
@@ -138,7 +148,7 @@ class HiveCashFlowRepository implements CashFlowRepository {
           subcategoriesBox: subcategoriesBox,
         );
       }
-      await settingsBox.put(schemaVersionKey, currentSchemaVersion);
+      await settingsBox.put(_schemaVersionKey, _currentSchemaVersion);
     }
 
     return repo;
@@ -340,6 +350,7 @@ class HiveCashFlowRepository implements CashFlowRepository {
     await _transactionsBox.close();
     await _recurringRulesBox.close();
     await _recurrenceExceptionsBox.close();
+    await _monthPlansBox.close();
     await _pendingReplaceBox.close();
   }
 
@@ -359,6 +370,7 @@ class HiveCashFlowRepository implements CashFlowRepository {
       transactions: await getTransactions(),
       recurringRules: await getRecurringRules(),
       recurrenceExceptions: await getRecurrenceExceptions(),
+      monthPlans: await getMonthPlans(),
     );
   }
 
@@ -538,6 +550,20 @@ class HiveCashFlowRepository implements CashFlowRepository {
     await _recurrenceExceptionsBox.delete(id);
   }
 
+  @override
+  Future<List<MonthPlanModel>> getMonthPlans() async {
+    return List<MonthPlanModel>.unmodifiable(
+      _monthPlansBox.values.map(
+        (raw) => MonthPlanModel.fromJson(_decodeMap(raw)),
+      ),
+    );
+  }
+
+  @override
+  Future<void> saveMonthPlan(MonthPlanModel plan) async {
+    await _monthPlansBox.put(plan.id, jsonEncode(plan.toJson()));
+  }
+
   /// Termina un [replaceAll] interrumpido usando la instantánea guardada.
   Future<void> _resumePendingReplace() async {
     final pending = _pendingReplaceBox.get(_pendingReplaceKey);
@@ -580,6 +606,10 @@ class HiveCashFlowRepository implements CashFlowRepository {
         'recurrenceExceptions',
         RecurrenceExceptionModel.fromJson,
       ),
+      // Ausente en copias escritas antes de v4.
+      monthPlans: data['monthPlans'] == null
+          ? const <MonthPlanModel>[]
+          : list('monthPlans', MonthPlanModel.fromJson),
     );
   }
 
@@ -609,6 +639,7 @@ class HiveCashFlowRepository implements CashFlowRepository {
     await _transactionsBox.clear();
     await _recurringRulesBox.clear();
     await _recurrenceExceptionsBox.clear();
+    await _monthPlansBox.clear();
 
     await _accountsBox.putAll(<String, String>{
       for (final a in snapshot.accounts) a.id: jsonEncode(a.toJson()),
@@ -635,11 +666,14 @@ class HiveCashFlowRepository implements CashFlowRepository {
       for (final e in snapshot.recurrenceExceptions)
         e.id: jsonEncode(e.toJson()),
     });
+    await _monthPlansBox.putAll(<String, String>{
+      for (final p in snapshot.monthPlans) p.id: jsonEncode(p.toJson()),
+    });
     // Escribir settings y schema_version al final para marcar commit completo.
     await _settingsBox.put(
       _settingsKey,
       jsonEncode(snapshot.settings.toJson()),
     );
-    await _settingsBox.put('schema_version', '3');
+    await _settingsBox.put(_schemaVersionKey, _currentSchemaVersion);
   }
 }
